@@ -299,8 +299,21 @@ enough to develop and play.
 - **PostgreSQL:** follow [RUNNING.md](../RUNNING.md) parts B1-B3. They create the `arcade_dev` login and database,
   then set a single `.env` line, `DATABASE_URL=postgresql+psycopg://...`, in Notepad. The gateway creates its own
   tables. `scripts\start.py` checks that PostgreSQL answers before it starts anything.
-- **Redis:** with Redis running locally, set `REDIS_URL=redis://localhost:6379/0` in `.env`. The rate limiter then
-  uses Redis. Leave the line empty to stay with in-memory counters.
+- **Redis:** the rate-limit counters and the sign-out denylist (signed-out JWT IDs) live in Redis when
+  `REDIS_URL` is set, otherwise in memory. A dedicated Redis in Docker, reachable only from this computer
+  **[Executed]**. Port 6380 is used because another project may already hold 6379; the settings match the Redis in
+  `docker-compose.yml`:
+
+  ```cmd
+  docker run -d --name ai-arcade-redis --restart unless-stopped -p 127.0.0.1:6380:6379 redis:7-alpine redis-server --save "" --appendonly no
+  ```
+
+  **Expected:** a long container ID. Check it with `docker exec ai-arcade-redis redis-cli ping` → `PONG`. Then set
+  `REDIS_URL=redis://127.0.0.1:6380/0` and `RATE_LIMIT_BACKEND=redis` in `.env`, and restart the arcade.
+  `http://localhost:3100/api/health` then shows `"rate_limiter":{"backend":"redis","available":true}`. Because
+  of `--restart unless-stopped`, the container comes back whenever Docker Desktop starts. Counters are not saved to
+  disk (the same as the Docker stack), so restarting Redis resets them. To stop using Redis, remove both lines
+  from `.env` and restart.
 
 ### Step 8 (optional): a complete `.env` for a real model
 
@@ -321,7 +334,8 @@ INTERNAL_SECRET=<a different 64 random characters: step 6>
 LLM_MAX_RETRIES=2
 LLM_TIMEOUT_SECONDS=30
 LOG_LEVEL=INFO
-RATE_LIMIT_BACKEND=memory
+REDIS_URL=redis://127.0.0.1:6380/0
+RATE_LIMIT_BACKEND=redis
 COOKIE_SECURE=auto
 TRUSTED_PROXIES=127.0.0.1,::1
 GATEWAY_URL=http://127.0.0.1:8300
@@ -338,7 +352,8 @@ QUIZ_URL=http://127.0.0.1:8303
 | `DATABASE_URL` | Accounts in PostgreSQL. Leave it out to use SQLite | RUNNING.md parts B2-B3 |
 | `JWT_SECRET`, `INTERNAL_SECRET` | The manual start, `report.py`, `evals/run.py --live` | Generated (step 6, or `python scripts\tidy_env.py --apply` fills empty ones) |
 | `LLM_MAX_RETRIES`, `LLM_TIMEOUT_SECONDS`, `LOG_LEVEL` | Optional: the same as the defaults | As shown |
-| `RATE_LIMIT_BACKEND`, `COOKIE_SECURE`, `TRUSTED_PROXIES` | Optional: the same as what `start.py` uses locally; Docker sets its own | As shown. If you run Redis locally, add `REDIS_URL=redis://localhost:6379/0` and change `RATE_LIMIT_BACKEND` to `redis` |
+| `REDIS_URL`, `RATE_LIMIT_BACKEND` | Rate limits and the sign-out denylist in Redis (step 7). Without Redis, leave out `REDIS_URL` and set `RATE_LIMIT_BACKEND=memory` | Step 7's `docker run` command. Docker Compose ignores both lines and uses its own Redis |
+| `COOKIE_SECURE`, `TRUSTED_PROXIES` | Optional: the same as what `start.py` uses locally; Docker sets its own | As shown |
 | `GATEWAY_URL`, `MYSTERY_URL`, `KITCHEN_URL`, `QUIZ_URL` | Optional: saves `set` lines in the manual windows | As shown |
 
 **Leave these out of `.env`** even though `.env.example` lists them:
