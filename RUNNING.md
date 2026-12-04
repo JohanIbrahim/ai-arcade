@@ -15,7 +15,7 @@ Player app before you run `scripts/start.py` or Docker.
 
 ### A1. Get the app
 
-A player needs **one file**: `AI-Arcade-Setup-<version>.exe` (about 400-500 MB). It holds everything: Python,
+A player needs **one file**: `AI-Arcade-Setup-<version>.exe` (about 330 MB). It holds everything: Python,
 Node.js, the three games, the gateway and the web pages. Nothing else is installed on the computer.
 
 | Where it comes from | What to do |
@@ -416,3 +416,6 @@ all worked.
 | Silent uninstall | install folder, shortcut and Apps entry removed; the player data folder is not touched |
 
 Not checked: the wizard pages clicked by hand, and the settings window from the installed copy.
+
+**This build is out of date.** It was made before the later 3D stages (22-29: the studio, the single game shell,
+in-scene play, walking, removal of app fullscreen). Rebuild with part A7 before you publish a release.

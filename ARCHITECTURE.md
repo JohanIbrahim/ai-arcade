@@ -36,11 +36,14 @@ outcomes; the games push finished results to the gateway, which owns the leaderb
 The 3D scenes add no new path to the server. On a game page:
 
 ```
-3D scene (canvas, three.js)  --pick: "suspect s2", "pad 1", "tomato"-->  page (GameShell + HTML panel)
+3D scene (canvas, three.js)  --pick: "suspect s2", "pad 1", "tomato"-->  page (GameShell + anchored cards)
 HTML buttons, forms, keys    --------------------------------------->  page
 page  --one command-->  game controller (useMystery / useKitchen / useQuiz, one request gate per game)
 controller  --existing /api/... call-->  Nuxt server routes  -->  gateway  -->  game service
 ```
+
+In the Mansion and the kitchen the player can also walk (W A S D, `web/app/scene/walker.ts`). Walking only moves
+the character in the picture and sends nothing; pressing **E** near something emits the same pick as a click.
 
 The scene only shows public state and reports what the player picked; it never calls the API. Each game has one
 controller and one gate (one command at a time, no automatic resend; an uncertain reply is followed by a GET), kept

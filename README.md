@@ -17,8 +17,9 @@ what is safe to eat, and every score.
 Step-by-step Windows (CMD) instructions for every way to run the arcade, including the practice model
 that needs no key, are in [docs/RUN_GUIDE_WINDOWS.md](docs/RUN_GUIDE_WINDOWS.md).
 
-You need nothing else installed: no Python, Node or Docker. You do need an API key from an AI provider (or a
-model running on your own computer with Ollama), because the games call a real AI model.
+You need nothing else installed: no Python, Node or Docker. For real AI answers you need an API key from an AI
+provider, or a model running on your own computer with Ollama. Without either, choose the free **practice
+model** in the first-run window: every game works, but the answers are canned.
 
 ### 1. Download
 

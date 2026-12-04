@@ -7,6 +7,12 @@ user's redesign request replaced the Classic view / 2D fallback with one game sh
 panel, and Retry when graphics fail (Decision 119). Where Prompts 24 and 26 ask for Classic view, this is what
 stands instead.
 
+**Changed after this acceptance (stages 27-29, see `docs/3D_PROGRESS.md`):** the HTML panel was removed and every
+game is played in the scene with anchored cards (Decision 121); WASD walking and E were added in the Mansion and
+the kitchen (`web/app/scene/walker.ts`) with procedural textures (`web/app/scene/textures.ts`); and app
+fullscreen was removed with `useFullscreen` (Decision 122). The lists below describe the state at stage 26 and
+are corrected where they would mislead.
+
 | Commit | What |
 |---|---|
 | b704b44 | Stage 17: audit, plan, rules, progress |
@@ -27,12 +33,12 @@ stands instead.
   - `web/app/scene/*` holds the procedural scenes and the engine.
   - `web/app/components/GameShell.vue` and `GameScene.client.vue` are new.
   - Controllers: `useMystery`, `useKitchen`, `useQuiz`, with `useGameGate` and `utils/gate.ts`.
-  - Settings and session: `useGraphics`, `useFullscreen` and `utils/session.ts`.
+  - Settings and session: `useGraphics` and `utils/session.ts` (`useFullscreen` existed until stage 29).
   - Lobby images: `web/public/images`.
   - Config: `nuxt.config.ts` (pre-compressed static files).
 - **Unchanged:** the backend, API routes, cookies, report/eval schemas, the game rules and model usage.
 - **Saved browser settings:**
-  - `arcade.graphics` (quality, motion, sound, fullscreen) and `arcade.intro.<game>`.
+  - `arcade.graphics` (quality, motion, sound, volume; fullscreen was dropped in stage 29) and `arcade.intro.<game>`.
   - `arcade.owner`, the public Game ID owning the saved game ids.
 
 ## Commands and results
@@ -82,7 +88,6 @@ All runs used the practice model in the built-in browser pane, at 1440x900 unles
 
 | Check | Why | How to run it |
 |---|---|---|
-| Real browser fullscreen | The pane never grants it; only the state logic was tested, with a scripted stand-in. | Open http://localhost:3100 in Chrome or Edge and press Fullscreen. |
 | Phones, tablets, other GPUs, Firefox and Safari | Not available. | Open the LAN URL on a device. Use `?gfx=bench` for the numbers. |
 | Screen readers, WCAG | Not tested. Status regions and labels exist, but no conformance is claimed. | NVDA or VoiceOver walkthrough. |
 | Docker and the Player bundle with the network blocked | Not run in this session. The manifests copy `web/.output`, which contains every asset. | `docker compose up`, or `python scripts/build_player.py`, then play offline. |
