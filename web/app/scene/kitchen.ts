@@ -11,13 +11,17 @@ import type { SceneEngine } from './engine'
 import type { SceneModule } from './types'
 import { PANTRY } from '../utils/pantry'
 
-export interface KitchenFocus { items: string[], editable: boolean, hover?: string }
+export interface KitchenFocus { items: string[], editable: boolean, hover?: string,
+  /** The player opened the fridge (local look: the door swings open and the food can be picked). */
+  fridgeOpen?: boolean
+  /** Something is in the basket and no order is running: the preparation counter invites a click. */
+  ready?: boolean }
 
 // Symmetric around x = 0: the counter runs from the tray to plating, tall fridge left, critic's corner right.
 const STATION_X = { fridge: -6.0, tray: -3.6, prep: -1.2, stove: 1.2, plating: 3.6, judging: 6.0 }
 type Station = keyof typeof STATION_X
-const STATION_LABEL: Record<Station, string> = { fridge: 'Fridge and pantry', tray: 'Ingredient tray',
-  prep: 'Pantry inspector (preparation counter)', stove: 'Chef (stove)', plating: 'Plating', judging: 'Critic (judging table)' }
+const STATION_LABEL: Record<Station, string> = { fridge: 'Fridge and pantry', tray: 'Basket',
+  prep: 'Preparation counter: send the order', stove: 'Chef (stove)', plating: 'Plating', judging: 'Critic (judging table)' }
 const WARM = 0xffa94d
 const COUNTER_Z = -1.2
 const WALL_Z = -3.4
@@ -184,14 +188,20 @@ function build(engine: SceneEngine, state: any, focus: KitchenFocus) {
     box(1.7, 2.6, 0.04, 0xe9f7fb, 0, 1.45, -0.58))
   const shelfY = [0.55, 1.35, 2.15]
   for (const y of shelfY) fridge.add(box(1.6, 0.05, 1.1, 0xd4eef5, 0, y, 0.15))
-  const door = new THREE.Group()
-  door.add(box(1.3, 2.7, 0.1, shell, 0, 0, 0), box(0.06, 0.9, 0.08, 0xffffff, 0.5, 0.2, 0.08))
-  door.position.set(-1.62, 1.45, 0.95)
-  door.rotation.y = 1.45
-  fridge.add(door)
+  // The door hangs on a hinge at the front-left edge: closed it covers the shelves, open it swings out.
+  const hinge = new THREE.Group()
+  hinge.position.set(-0.95, 1.45, 0.74)
+  hinge.add(box(1.9, 2.8, 0.1, shell, 0.95, 0, 0), box(0.07, 0.9, 0.08, 0xffffff, 1.72, 0.2, 0.08),
+    box(0.42, 0.3, 0.02, 0xffd166, 0.7, 0.75, 0.06), box(0.3, 0.36, 0.02, 0xff8a5c, 1.2, 0.55, 0.06),
+    mesh(new THREE.CircleGeometry(0.06, 12), mat(0xff6f61), 0.75, 0.95, 0.075))
+  fridge.add(hinge)
   fridge.position.set(STATION_X.fridge, 0, -2.1)
   root.add(fridge)
-  engine.mergeStatic(fridge)
+  engine.mergeStatic(fridge, [hinge])
+  engine.mergeStatic(hinge)
+  engine.makePickable(fridge, { kind: 'fridge', id: 'fridge', label: 'Fridge: open it and pick food' })
+  const DOOR_OPEN = -1.95
+  let doorOpen = false
   const fridgeLight = new THREE.PointLight(0xeaf8ff, 0.9, 2.4, 1.8)
   fridgeLight.position.set(0, 2.5, 0.8)
   fridge.add(fridgeLight)
@@ -260,18 +270,30 @@ function build(engine: SceneEngine, state: any, focus: KitchenFocus) {
 
   // Ingredient tray on the counter: shows exactly the list in the form (known props, else labelled jars).
   const tray = new THREE.Group()
-  tray.add(box(2.2, 0.06, 1.2, 0xd99a62, 0, TOP + 0.04, 0), box(2.3, 0.12, 0.06, 0xb87845, 0, TOP + 0.08, 0.6),
-    box(2.3, 0.12, 0.06, 0xb87845, 0, TOP + 0.08, -0.6), box(0.06, 0.12, 1.2, 0xb87845, -1.12, TOP + 0.08, 0), box(0.06, 0.12, 1.2, 0xb87845, 1.12, TOP + 0.08, 0))
+  // A wicker basket: woven sides (alternating bands), a base and a tall handle.
+  const wicker = [0xc98b4a, 0xa86c34]
+  tray.add(box(2.1, 0.05, 1.1, 0x9a6230, 0, TOP + 0.03, 0))
+  for (let band = 0; band < 3; band += 1) {
+    const y = TOP + 0.09 + band * 0.09
+    const colour = wicker[band % 2]!
+    tray.add(box(2.2, 0.09, 0.06, colour, 0, y, 0.57), box(2.2, 0.09, 0.06, colour, 0, y, -0.57),
+      box(0.06, 0.09, 1.1, colour, -1.08, y, 0), box(0.06, 0.09, 1.1, colour, 1.08, y, 0))
+  }
+  const handle = mesh(new THREE.TorusGeometry(0.75, 0.04, 6, 24, Math.PI), mat(0xa86c34), 0, TOP + 0.3, 0)
+  tray.add(handle)
   tray.position.set(STATION_X.tray, 0, COUNTER_Z)
   root.add(tray)
   engine.mergeStatic(tray)
   station('tray', tray)
   let trayItems: THREE.Group[] = []
   let trayKey = ''
+  let trayNames: string[] = []
   function fillTray(items: string[], editable: boolean) {
     const key = items.join('|') + (editable ? '+' : '-')
     if (key === trayKey) return
     trayKey = key
+    const before = trayNames
+    trayNames = items.slice(0, 12)
     for (const g of trayItems) {
       engine.removePickable(g)
       tray.remove(g)
@@ -279,10 +301,25 @@ function build(engine: SceneEngine, state: any, focus: KitchenFocus) {
     }
     trayItems = items.slice(0, 12).map((name, index) => {
       const g = prop(name)
-      g.position.set(-0.8 + (index % 4) * 0.53, TOP + 0.07, -0.35 + Math.floor(index / 4) * 0.35)
+      const slot = new THREE.Vector3(-0.8 + (index % 4) * 0.53, TOP + 0.07, -0.35 + Math.floor(index / 4) * 0.35)
+      g.position.copy(slot)
       g.scale.setScalar(0.85)
       tray.add(g)
-      engine.makePickable(g, { kind: 'tray', id: name, label: `On the tray: ${name}`, disabled: !editable })
+      engine.makePickable(g, { kind: 'tray', id: name, label: `In the basket: ${name} (click to take it out)`, disabled: !editable })
+      // Newly picked food flies from its shelf into the basket (a look only; the list already changed).
+      const source = pantryProps.get(name)
+      if (!before.includes(name) && source && doorOpen && !engine.reducedMotion) {
+        const from = tray.worldToLocal(source.getWorldPosition(new THREE.Vector3()))
+        let time = 0
+        g.position.copy(from)
+        engine.animate(`fly-${name}`, (dt) => {
+          time = Math.min(0.5, time + dt)
+          const k = time / 0.5
+          g.position.lerpVectors(from, slot, k)
+          g.position.y += Math.sin(k * Math.PI) * 0.9
+          return time < 0.5
+        })
+      }
       return g
     })
   }
@@ -290,9 +327,11 @@ function build(engine: SceneEngine, state: any, focus: KitchenFocus) {
   // Preparation counter: chopping board, knife, a few cut veggies and the inspector with a magnifier.
   const prep = new THREE.Group()
   prep.add(box(1.4, 0.06, 0.9, 0xe8bb80, 0, TOP + 0.03, 0.1))
-  const knife = box(0.6, 0.02, 0.08, 0xd3d8dc, 0.25, TOP + 0.08, 0.35)
+  const knife = new THREE.Group()
+  knife.add(box(0.5, 0.02, 0.09, 0xd3d8dc, 0.18, 0, 0), box(0.2, 0.05, 0.07, 0x5a3a2a, -0.17, 0, 0))
+  knife.position.set(0.35, TOP + 0.08, 0.38)
   knife.rotation.y = 0.5
-  prep.add(knife, box(0.22, 0.05, 0.1, 0x5a3a2a, -0.12, TOP + 0.08, 0.52))
+  prep.add(knife)
   for (let k = 0; k < 3; k += 1) prep.add(mesh(new THREE.CylinderGeometry(0.08, 0.08, 0.03, 12), mat(0xff8f2c), -0.45 + k * 0.12, TOP + 0.08, 0.0))
   const magnifier = new THREE.Group()
   magnifier.add(mesh(new THREE.TorusGeometry(0.18, 0.035, 8, 24), mat(0xc98b5a), 0, 0, 0),
@@ -303,11 +342,24 @@ function build(engine: SceneEngine, state: any, focus: KitchenFocus) {
   prep.add(magnifier)
   prep.position.set(STATION_X.prep, 0, COUNTER_Z)
   root.add(prep)
-  engine.mergeStatic(prep, [magnifier])
+  engine.mergeStatic(prep, [magnifier, knife])
+  engine.mergeStatic(knife)
   const inspector = chef({ coat: 0x7cc6f2, apron: 0xffffff, skin: 0xf2c6a0, hat: 'cap', accent: 0x2f7fc4, prop: 'pad' })
   inspector.figure.position.set(0.2, 0, -1.05)
   prep.add(inspector.figure)
   station('prep', prep)
+
+  // The recipe card on its little stand: custom ingredients, allergies and servings (an HTML card opens there).
+  const recipe = new THREE.Group()
+  recipe.add(box(0.56, 0.72, 0.03, 0xfffaf0, 0, 0.4, 0), box(0.44, 0.06, 0.01, 0xff6f61, 0, 0.66, 0.02),
+    box(0.4, 0.025, 0.01, 0x9aa5b1, 0, 0.52, 0.02), box(0.36, 0.025, 0.01, 0x9aa5b1, 0, 0.44, 0.02),
+    box(0.4, 0.025, 0.01, 0x9aa5b1, 0, 0.36, 0.02), box(0.3, 0.025, 0.01, 0x9aa5b1, 0, 0.28, 0.02),
+    box(0.5, 0.06, 0.2, 0xc98b5a, 0, 0.03, -0.05))
+  recipe.position.set(-2.2, TOP, COUNTER_Z + 0.35)
+  recipe.rotation.x = -0.3
+  root.add(recipe)
+  engine.mergeStatic(recipe)
+  engine.makePickable(recipe, { kind: 'recipe', id: 'recipe', label: 'Recipe card: your own ingredients, allergies and servings' })
 
   // Stove: cooktop, oven door in the counter front, pot, flame and steam.
   const stove = new THREE.Group()
@@ -406,6 +458,8 @@ function build(engine: SceneEngine, state: any, focus: KitchenFocus) {
     critic.head.rotation.set(0, 0, 0)
     bell.rotation.z = 0
     magnifier.position.x = -0.3
+    knife.position.y = TOP + 0.08
+    knife.rotation.z = 0
     steam.forEach((p, i) => { p.position.y = TOP + 0.7 + i * 0.22; (p.material as THREE.MeshStandardMaterial).opacity = 0.5 })
   }
   let effectsOn: Station | '' = ''
@@ -421,6 +475,8 @@ function build(engine: SceneEngine, state: any, focus: KitchenFocus) {
       })
       cook.arm.rotation.x = -0.9 + Math.sin(clock * 5) * 0.25
       cook.arm.rotation.z = Math.cos(clock * 5) * 0.2
+      knife.position.y = TOP + 0.08 + Math.abs(Math.sin(clock * 9)) * 0.14 // chopping at the counter
+      knife.rotation.z = Math.abs(Math.sin(clock * 9)) * 0.35
     }
     if (effectsOn === 'judging') {
       bell.rotation.z = Math.sin(clock * 7) * 0.15
@@ -438,9 +494,27 @@ function build(engine: SceneEngine, state: any, focus: KitchenFocus) {
   function update(job: any, nextFocus: KitchenFocus = { items: [], editable: true }) {
     const items = nextFocus.items ?? []
     const editable = !!nextFocus.editable && !job
+    const wantOpen = !!nextFocus.fridgeOpen && editable
+    if (wantOpen !== doorOpen) {
+      doorOpen = wantOpen
+      const from = hinge.rotation.y
+      const to = wantOpen ? DOOR_OPEN : 0
+      if (wantOpen) for (const g of pantryProps.values()) g.visible = true
+      let time = 0
+      engine.animate('fridge-door', (dt) => {
+        time = Math.min(0.5, time + dt)
+        const k = time / 0.5
+        hinge.rotation.y = from + (to - from) * (1 - (1 - k) ** 3)
+        if (time >= 0.5 && !doorOpen) for (const g of pantryProps.values()) g.visible = false
+        return time < 0.5
+      })
+    }
+    fridge.userData.pick.disabled = !editable
+    recipe.userData.pick.disabled = !editable
     for (const [name, g] of pantryProps) {
+      if (!doorOpen && hinge.rotation.y === 0) g.visible = false
       g.userData.chosen.visible = items.includes(name)
-      g.userData.pick.disabled = !editable
+      g.userData.pick.disabled = !editable || !doorOpen
       g.scale.setScalar(nextFocus.hover === `pantry:${name}` && editable ? 1.15 : 1)
     }
     fillTray(job?.request?.ingredients ?? items, editable)
@@ -448,7 +522,8 @@ function build(engine: SceneEngine, state: any, focus: KitchenFocus) {
     const now = activeStation(job)
     glow.intensity = now ? 7 : 0
     if (now) glow.position.set(STATION_X[now], 2.6, -0.4)
-    for (const [name, ring] of stationRing) ring.visible = name === now || nextFocus.hover === `station:${name}`
+    const invite = !job && !!nextFocus.ready ? 'prep' : ''
+    for (const [name, ring] of stationRing) ring.visible = name === now || name === invite || nextFocus.hover === `station:${name}`
     const cooking = job?.stage === 'cooking' && !['served', 'refused', 'failed'].includes(job?.status)
     flame.visible = cooking
     steam.forEach(p => { p.visible = cooking })

@@ -24,7 +24,12 @@ export interface EngineOptions {
   onPick: (pick: PickData) => void
   onHover?: (pick: PickData | null) => void
   onFailure: (reason: string) => void
+  /** Called after every drawn frame (camera move, animation, resize): overlays re-anchor themselves. */
+  onRender?: () => void
 }
+
+/** A pickable thing as the page sees it on screen: for anchored overlays and keyboard hotspots. */
+export interface ScreenSpot { pick: PickData, x: number, y: number, visible: boolean }
 
 export class GraphicsUnavailable extends Error {}
 
@@ -112,6 +117,9 @@ export class SceneEngine {
     this.controls.update()
     this.controls.saveState()
     this.controls.addEventListener('change', this.requestCameraRender)
+    // The player grabbing the camera interrupts any flight at once (and safely: the view stays where it is).
+    this.controls.addEventListener('start', () => { this.animations.delete('camera') })
+    this.homeMinDistance = view.minDistance
 
     this.observer = new ResizeObserver(() => this.resize())
     this.observer.observe(container)
@@ -173,8 +181,78 @@ export class SceneEngine {
 
   resetCamera() {
     this.animations.delete('camera')
+    this.controls.minDistance = this.homeMinDistance
     this.controls.reset()
     this.requestRender()
+  }
+
+  private homeMinDistance: number
+  /**
+   * Fly the camera to a close view (position and look-at point), e.g. into the fridge. A new flight, Reset camera or
+   * the player dragging cancels it safely mid-way; reduced motion jumps straight there. Purely local.
+   */
+  flyTo(position: THREE.Vector3, target: THREE.Vector3, duration = 0.7) {
+    if (this.disposed) return
+    const fromPos = this.camera.position.clone()
+    const fromTarget = this.controls.target.clone()
+    this.controls.minDistance = Math.min(this.homeMinDistance, position.distanceTo(target) - 0.05)
+    let time = 0
+    this.animate('camera', (dt) => {
+      time = Math.min(duration, time + dt)
+      const k = time / duration
+      const eased = k < 0.5 ? 2 * k * k : 1 - (-2 * k + 2) ** 2 / 2
+      this.camera.position.lerpVectors(fromPos, position, eased)
+      this.controls.target.lerpVectors(fromTarget, target, eased)
+      this.controls.update()
+      return time < duration
+    })
+  }
+
+  /** Fly back to the starting view (the same safety rules as flyTo). */
+  flyHome(duration = 0.6) {
+    const goal = this.controls.position0.clone()
+    const target = this.controls.target0.clone()
+    this.flyTo(goal, target, duration)
+    this.controls.minDistance = this.homeMinDistance
+  }
+
+  /** World point -> CSS pixels inside the stage. `visible` is false behind the camera. */
+  project(point: THREE.Vector3) {
+    const v = point.clone().project(this.camera)
+    const width = this.container.clientWidth
+    const height = this.container.clientHeight
+    return { x: (v.x + 1) / 2 * width, y: (1 - v.y) / 2 * height, visible: v.z < 1 && v.z > -1 }
+  }
+
+  private spotBox = new THREE.Box3()
+  /** The top centre of a pickable thing, in world space (for speech bubbles and anchored cards). */
+  anchorOf(kind: string, id: string, lift = 0.15): THREE.Vector3 | null {
+    const object = this.pickables.find(o => o.userData.pick?.kind === kind && o.userData.pick?.id === id)
+    if (!object || !object.visible) return null
+    this.spotBox.setFromObject(object)
+    if (this.spotBox.isEmpty()) return object.getWorldPosition(new THREE.Vector3())
+    const centre = this.spotBox.getCenter(new THREE.Vector3())
+    centre.y = this.spotBox.max.y + lift
+    return centre
+  }
+
+  /** Every visible pickable as a screen spot: the page draws focusable hotspots there for keyboard players. */
+  spots(): ScreenSpot[] {
+    const out: ScreenSpot[] = []
+    for (const object of this.pickables) {
+      const pick = object.userData.pick as PickData | undefined
+      if (!pick || !this.visibleInScene(object)) continue
+      this.spotBox.setFromObject(object)
+      const centre = this.spotBox.isEmpty() ? object.getWorldPosition(new THREE.Vector3()) : this.spotBox.getCenter(new THREE.Vector3())
+      const at = this.project(centre)
+      out.push({ pick, x: at.x, y: at.y, visible: at.visible })
+    }
+    return out
+  }
+
+  private visibleInScene(object: THREE.Object3D) {
+    for (let o: THREE.Object3D | null = object; o; o = o.parent) if (!o.visible) return false
+    return true
   }
 
   /**
@@ -232,6 +310,12 @@ export class SceneEngine {
     this.requestRender()
   }
 
+  /** Stop one running animation (its object keeps the pose it reached). */
+  stopAnimation(key: string) {
+    this.animations.delete(key)
+    this.requestRender()
+  }
+
   private tick = (now: number) => {
     this.frame = 0
     if (this.disposed) return
@@ -246,6 +330,7 @@ export class SceneEngine {
     }
     this.renderer.render(this.scene, this.camera)
     this.stats.frames += 1
+    try { this.options.onRender?.() } catch { /* an overlay must never stop the loop */ }
     if (this.animations.size) this.requestRender()
     else this.last = 0
   }

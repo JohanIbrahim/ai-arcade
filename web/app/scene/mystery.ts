@@ -10,7 +10,13 @@ import type { SceneEngine } from './engine'
 import type { SceneModule } from './types'
 
 /** Local selection from the page. hover is 'kind:id' of the object under the mouse (from the engine). */
-export interface MysteryFocus { suspect?: string, room?: string, desk?: boolean, pending?: string, hover?: string }
+export interface MysteryFocus { suspect?: string, room?: string, desk?: boolean, pending?: string, hover?: string,
+  /** Local selection of the notebook or the evidence board (highlight only). */
+  prop?: 'notebook' | 'board' | ''
+  /** The suspect whose reply is streaming in now: a talking gesture while words arrive. */
+  talking?: string
+  /** A one-shot reaction the page asks for after a NEW server verdict (keyed, so it never replays). */
+  reaction?: { key: string, kind: 'won' | 'lost', accused?: string } | null }
 
 // Four room plots around a central hall (x, z of the room's centre). The front edge (+z) is open: a cutaway.
 const ROOM_SPOTS: [number, number][] = [[-4.4, -2.9], [4.4, -2.9], [-4.4, 2.6], [4.4, 2.6]]
@@ -358,7 +364,7 @@ function build(engine: SceneEngine, state: any, focus: MysteryFocus) {
     return parts
   }
 
-  interface FigureBits { group: THREE.Group, ring: THREE.Group }
+  interface FigureBits { group: THREE.Group, ring: THREE.Group, turn: number }
   const figures = new Map<string, FigureBits>()
   const suspects: any[] = state?.suspects ?? []
   suspects.forEach((suspect, index) => {
@@ -382,7 +388,7 @@ function build(engine: SceneEngine, state: any, focus: MysteryFocus) {
     root.add(figure)
     engine.mergeStatic(figure, [ring])
     engine.makePickable(figure, { kind: 'suspect', id: suspect.id, label: `Suspect: ${suspect.name}` })
-    figures.set(suspect.id, { group: figure, ring })
+    figures.set(suspect.id, { group: figure, ring, turn: figure.rotation.y })
   })
 
   // ---- the case-file desk at the front of the hall ----
@@ -403,7 +409,87 @@ function build(engine: SceneEngine, state: any, focus: MysteryFocus) {
   desk.position.set(0, 0, 4.6)
   root.add(desk)
   engine.mergeStatic(desk, [deskRing])
-  engine.makePickable(desk, { kind: 'files', id: 'desk', label: 'Case files desk' })
+  engine.makePickable(desk, { kind: 'files', id: 'desk', label: 'Case files desk: consult the files' })
+
+  // ---- the detective's notebook on the desk: everything found so far (public data only) ----
+  const notebook = new THREE.Group()
+  notebook.add(box(0.52, 0.07, 0.38, 0x7a2a22, 0, 0, 0), box(0.48, 0.05, 0.34, 0xf2ead6, 0.01, 0.045, 0),
+    box(0.04, 0.012, 0.4, GOLD, -0.12, 0.075, 0))
+  notebook.position.set(0.55, 0.92, 4.38)
+  notebook.rotation.y = -0.25
+  root.add(notebook)
+  engine.mergeStatic(notebook)
+  const notebookRing = outline(0.8, 0.62)
+  notebookRing.position.set(0.55, 0.9, 4.38)
+  notebookRing.rotation.y = -0.25
+  root.add(notebookRing)
+  engine.makePickable(notebook, { kind: 'notebook', id: 'notebook', label: 'Notebook: review the evidence you found' })
+
+  // ---- the evidence board on an easel beside the desk: where the accusation is made ----
+  const board = new THREE.Group()
+  const legWood = 0x4a3020
+  board.add(at(cyl(0.035, 0.04, 1.9, legWood, 6), -0.45, 0.95, 0, 0.12, 0.08), at(cyl(0.035, 0.04, 1.9, legWood, 6), 0.45, 0.95, 0, 0.12, -0.08),
+    at(cyl(0.035, 0.04, 1.9, legWood, 6), 0, 0.9, -0.35, -0.2, 0),
+    box(1.3, 0.95, 0.06, 0x5a3a22, 0, 1.45, 0.08), box(1.18, 0.83, 0.07, 0xb07a46, 0, 1.45, 0.09))
+  suspects.forEach((_, index) => {
+    const costume = COSTUMES[index % COSTUMES.length]!
+    const col = index % 3
+    const row = Math.floor(index / 3)
+    board.add(box(0.22, 0.26, 0.015, 0xf4ecd8, -0.38 + col * 0.38, 1.66 - row * 0.36, 0.13),
+      box(0.16, 0.16, 0.017, costume.coat, -0.38 + col * 0.38, 1.69 - row * 0.36, 0.135),
+      sphere(0.025, 0xc0392b, -0.38 + col * 0.38, 1.79 - row * 0.36, 0.14, 6, 4))
+  })
+  for (let k = 0; k < 3; k += 1) board.add(box(0.26, 0.08, 0.015, 0xf8f4ea, -0.36 + k * 0.36, 1.12, 0.13))
+  const string = box(0.9, 0.012, 0.01, 0xc0392b, 0, 1.5, 0.15)
+  string.rotation.z = 0.35
+  board.add(string)
+  board.position.set(-1.25, 0, 4.05)
+  board.rotation.y = 0.45
+  root.add(board)
+  engine.mergeStatic(board)
+  const boardRing = outline(1.3, 0.8)
+  boardRing.position.set(-1.25, 0.05, 4.05)
+  boardRing.rotation.y = 0.45
+  root.add(boardRing)
+  engine.makePickable(board, { kind: 'board', id: 'board', label: 'Evidence board: make your accusation' })
+
+  // ---- reactions: talking while a reply streams; cheers or dismay after a NEW verdict ----
+  let talkingId = ''
+  let talkTime = 0
+  function rest(bits: FigureBits) {
+    bits.group.rotation.set(0, bits.turn, 0)
+    bits.group.position.y = 0
+  }
+  function talkStep(dt: number) {
+    const bits = figures.get(talkingId)
+    if (!bits) return false
+    talkTime += dt
+    bits.group.rotation.z = Math.sin(talkTime * 9) * 0.035
+    bits.group.rotation.y = bits.turn + Math.sin(talkTime * 2.3) * 0.12
+    bits.group.position.y = Math.abs(Math.sin(talkTime * 9)) * 0.035
+    return true
+  }
+  let reactedKey = ''
+  function react(reaction: NonNullable<MysteryFocus['reaction']>) {
+    let time = 0
+    const LENGTH = 1.8
+    engine.animate('verdict', (dt) => {
+      time = Math.min(LENGTH, time + dt)
+      const k = time / LENGTH
+      for (const [id, bits] of figures) {
+        if (reaction.kind === 'won' && id === reaction.accused) {
+          // The culprit, caught: slumps and bows the head (and stays that way).
+          bits.group.rotation.x = 0.28 * Math.min(1, k * 2.5)
+          bits.group.position.y = -0.06 * Math.min(1, k * 2.5)
+        } else if (reaction.kind === 'won') {
+          bits.group.position.y = Math.abs(Math.sin(k * Math.PI * 4)) * 0.22 * (1 - k) // relieved little hops
+        } else {
+          bits.group.rotation.y = bits.turn + Math.sin(k * Math.PI * 6) * 0.3 * (1 - k) // heads shaking
+        }
+      }
+      return time < LENGTH
+    })
+  }
 
   // ---- pending pulse: a slow glow on the room whose search is running (local look, no request) ----
   let pulse = 0
@@ -449,8 +535,25 @@ function build(engine: SceneEngine, state: any, focus: MysteryFocus) {
       bits.group.userData.pick.disabled = locked
     }
     setOutline(deskRing, mode('files:desk', !!nextFocus.desk))
+    setOutline(notebookRing, mode('notebook:notebook', nextFocus.prop === 'notebook'))
+    setOutline(boardRing, mode('board:board', nextFocus.prop === 'board'))
     desk.userData.pick.disabled = locked
+    board.userData.pick.disabled = locked
     first = false
+
+    const talking = nextFocus.talking ?? ''
+    if (talking !== talkingId) {
+      const before = figures.get(talkingId)
+      if (before) rest(before)
+      talkingId = talking
+      talkTime = 0
+      if (talking && !engine.reducedMotion) engine.animate('talk', talkStep)
+    }
+    const reaction = nextFocus.reaction
+    if (reaction && reaction.key !== reactedKey) {
+      reactedKey = reaction.key
+      react(reaction)
+    }
 
     // Ease the view a little toward what was just selected (local only; none with reduced motion).
     const selection = nextFocus.room ? `room:${nextFocus.room}` : nextFocus.desk ? 'files:desk'
@@ -458,11 +561,7 @@ function build(engine: SceneEngine, state: any, focus: MysteryFocus) {
     if (selection !== lastSelection) {
       const initial = lastSelection === '' && selection.startsWith('suspect:')
       lastSelection = selection
-      if (!initial) {
-        const target = nextFocus.room ? roomBits.get(nextFocus.room)?.floor : nextFocus.desk ? desk
-          : figures.get(nextFocus.suspect ?? '')?.group
-        engine.lookToward(target ? target.getWorldPosition(new THREE.Vector3()) : null)
-      }
+      void initial // the page flies the camera to what was picked (GameScene.flyTo)
       // A short hop acknowledges the chosen suspect (local feedback only; skipped with reduced motion).
       const chosen = figures.get(nextFocus.suspect ?? '')
       if (chosen && selection.startsWith('suspect:') && !engine.reducedMotion) {

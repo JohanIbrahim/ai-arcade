@@ -12,7 +12,11 @@ import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.j
 import type { SceneEngine } from './engine'
 import type { SceneModule } from './types'
 
-export interface QuizFocus { hover?: string, canAnswer: boolean, pendingChoice?: number | null }
+export interface QuizFocus { hover?: string, canAnswer: boolean, pendingChoice?: number | null,
+  /** After a NEW reveal (keyed): the audience cheers or groans. */
+  audience?: { key: string, mood: 'cheer' | 'groan' } | null
+  /** At the NEW final standings (keyed): spotlights and confetti on the winners. */
+  celebrate?: { key: string, winners: string[] } | null }
 
 const LETTERS = 'ABCD'
 const NAMES: Record<string, string> = { player: 'You', rookie: 'Rookie', professor: 'Professor', joker: 'Joker' }
@@ -132,9 +136,18 @@ function build(engine: SceneEngine, state: any, focus: QuizFocus) {
   shell.add(mesh(new RoundedBoxGeometry(8.2, 3.2, 0.2, 3, 0.12), solid(GOLD, { metalness: 0.6, roughness: 0.3 }), 0, 3.35, -5.05))
   // Host lectern on the left, a matching light tower on the right.
   const hostX = -6.4
-  shell.add(mesh(new THREE.CylinderGeometry(0.55, 0.7, 1.15, 8), solid(GOLD, { metalness: 0.4, roughness: 0.35 }), hostX, 0.58, -2.6),
-    mesh(new THREE.CapsuleGeometry(0.3, 0.6, 4, 12), solid(0x1a1f3a), hostX, 1.75, -3.1),
-    ball(0.27, 0xe2bd98, hostX, 2.55, -3.1, 16), ball(0.1, 0xb04060, hostX, 2.0, -2.82, 8))
+  // The host is a person you click: to start, reveal and move on.
+  const host = new THREE.Group()
+  host.add(mesh(new THREE.CylinderGeometry(0.55, 0.7, 1.15, 8), solid(GOLD, { metalness: 0.4, roughness: 0.35 }), 0, 0.58, 0.5),
+    mesh(new THREE.CapsuleGeometry(0.3, 0.6, 4, 12), solid(0x1a1f3a), 0, 1.75, 0),
+    ball(0.27, 0xe2bd98, 0, 2.55, 0, 16), ball(0.1, 0xb04060, 0, 2.0, 0.28, 8), ball(0.28, 0x2a2230, 0, 2.68, -0.05, 14),
+    ball(0.035, 0x1a1a22, -0.09, 2.6, 0.24, 8), ball(0.035, 0x1a1a22, 0.09, 2.6, 0.24, 8),
+    mesh(new THREE.CylinderGeometry(0.04, 0.03, 0.35, 8), solid(0x30343a), 0.35, 1.95, 0.35))
+  host.position.set(hostX, 0, -3.1)
+  host.rotation.y = 0.35
+  root.add(host)
+  engine.mergeStatic(host)
+  engine.makePickable(host, { kind: 'host', id: 'host', label: 'The host' })
   shell.add(mesh(new THREE.CylinderGeometry(0.4, 0.55, 3.6, 8), solid(BLUE), -hostX, 1.8, -2.6))
   for (let k = 0; k < 5; k += 1) shell.add(ball(0.13, GOLD, -hostX, 0.6 + k * 0.65, -2.15, 10))
 
@@ -148,7 +161,7 @@ function build(engine: SceneEngine, state: any, focus: QuizFocus) {
 
   // ---- podiums in a balanced arc, from the public scoreboard order ----
   const names: string[] = Object.keys(state?.scores ?? { player: 0, rookie: 0, professor: 0, joker: 0 })
-  interface PodiumBits { group: THREE.Group, figure: THREE.Group, head: THREE.Group, armL: THREE.Group, armR: THREE.Group,
+  interface PodiumBits { name: string, group: THREE.Group, figure: THREE.Group, head: THREE.Group, armL: THREE.Group, armR: THREE.Group,
     plateMat: THREE.MeshStandardMaterial, plateLabel: { text: string }, choice: THREE.Mesh, choiceMat: THREE.MeshStandardMaterial, text: string }
   const podiums = new Map<string, PodiumBits>()
   names.forEach((name, index) => {
@@ -197,7 +210,8 @@ function build(engine: SceneEngine, state: any, focus: QuizFocus) {
     group.lookAt(new THREE.Vector3(0, 0.12, 12))
     root.add(group)
     engine.mergeStatic(group, [plate, figure, choice])
-    podiums.set(name, { group, figure, head, armL: arms[0]!, armR: arms[1]!, plateMat, plateLabel: { text: '' }, choice, choiceMat, text: '' })
+    engine.makePickable(group, { kind: 'contestant', id: name, label: `${NAMES[name] ?? name}${name === 'player' ? ' (your podium)' : ''}` })
+    podiums.set(name, { name, group, figure, head, armL: arms[0]!, armR: arms[1]!, plateMat, plateLabel: { text: '' }, choice, choiceMat, text: '' })
   })
 
   // ---- the answer desk: four equal pads, 2x2, in the original option order ----
@@ -226,6 +240,46 @@ function build(engine: SceneEngine, state: any, focus: QuizFocus) {
   }
   engine.mergeStatic(desk, pads.map(p => p.group))
 
+  // ---- the studio audience: two small stands, one merged group per row (they bounce on a cheer) ----
+  const rows: { group: THREE.Group, side: number, row: number }[] = []
+  const crowd = [0xff8a5c, 0x6ec6ff, 0xffd166, 0xc58bf2, 0x7bc96f, 0xff6f91, 0xf4f1ea]
+  for (const side of [-1, 1]) {
+    for (let row = 0; row < 3; row += 1) {
+      const group = new THREE.Group()
+      group.add(mesh(new THREE.BoxGeometry(2.6, 0.35 + row * 0.3, 0.7), solid(0x14275f), 0, (0.35 + row * 0.3) / 2, 0))
+      for (let k = 0; k < 5; k += 1) {
+        const colour = crowd[(k * 3 + row * 2 + (side > 0 ? 1 : 0)) % crowd.length]!
+        const x = -1.0 + k * 0.5
+        group.add(mesh(new THREE.CapsuleGeometry(0.17, 0.25, 3, 8), solid(colour), x, 0.35 + row * 0.3 + 0.3, 0),
+          ball(0.14, [0xe9c09a, 0xc8946c, 0x8a5a3e, 0xf2d0b0][(k + row) % 4]!, x, 0.35 + row * 0.3 + 0.7, 0, 10))
+      }
+      group.position.set(side * (7.6 - row * 0.15), 0, 2.2 + row * 0.9)
+      group.rotation.y = -side * 0.9
+      root.add(group)
+      engine.mergeStatic(group)
+      rows.push({ group, side, row })
+    }
+  }
+
+  // ---- celebration: two spot cones and a bounded burst of confetti (hidden at rest) ----
+  const cones = [-0.6, 0.6].map((tilt) => {
+    const cone = mesh(new THREE.ConeGeometry(1.2, 6, 24, 1, true), mat(0xfff1c0, { transparent: true, opacity: 0.16, depthWrite: false, side: THREE.DoubleSide, emissive: 0xfff1c0, emissiveIntensity: 0.5 }), 0, 3, 0)
+    cone.castShadow = false
+    cone.visible = false
+    cone.rotation.z = tilt * 0.25
+    root.add(cone)
+    return cone
+  })
+  const CONFETTI = 160
+  const confetti = new THREE.InstancedMesh(t(new THREE.PlaneGeometry(0.14, 0.08)), mat(0xffffff, { side: THREE.DoubleSide, roughness: 1 }), CONFETTI)
+  confetti.visible = false
+  confetti.castShadow = false
+  const palette = [0xffc23d, 0xff6f91, 0x6ec6ff, 0x7bc96f, 0xffffff, 0xc58bf2].map(c => new THREE.Color(c))
+  for (let i = 0; i < CONFETTI; i += 1) confetti.setColorAt(i, palette[i % palette.length]!)
+  root.add(confetti)
+  const bits = Array.from({ length: CONFETTI }, () => ({ p: new THREE.Vector3(), v: new THREE.Vector3(), r: new THREE.Euler(), spin: 0 }))
+  const dummy = new THREE.Object3D()
+
   /** Redraw a canvas label only when its text changes; the old texture is freed at once. */
   function setLabel(holder: { text: string }, text: string, material: THREE.MeshStandardMaterial, lines: string[],
     w = 512, h = 256, bg?: string, fg?: string, wrap = false) {
@@ -253,6 +307,7 @@ function build(engine: SceneEngine, state: any, focus: QuizFocus) {
   // Reactions after a reveal: right answers hop with arms up, wrong ones slump. Keyed by round, so a re-render of
   // the same reveal never replays it; reduced motion jumps straight to the final pose.
   let reactedFor = ''
+  let hoppedFor = ''
   function pose(p: PodiumBits, mood: 'idle' | 'right' | 'wrong') {
     p.armL.rotation.z = mood === 'right' ? -2.6 : -0.25
     p.armR.rotation.z = mood === 'right' ? 2.6 : 0.25
@@ -270,6 +325,66 @@ function build(engine: SceneEngine, state: any, focus: QuizFocus) {
       }
       return k < 1
     })
+  }
+
+  let audienceKey = ''
+  function audience(mood: 'cheer' | 'groan') {
+    let time = 0
+    const LENGTH = mood === 'cheer' ? 1.6 : 1.2
+    engine.animate('audience', (dt) => {
+      time = Math.min(LENGTH, time + dt)
+      const k = time / LENGTH
+      for (const r of rows) {
+        r.group.position.y = mood === 'cheer' ? Math.abs(Math.sin(k * Math.PI * 5 + r.row + r.side)) * 0.25 * (1 - k) : 0
+        r.group.rotation.x = mood === 'groan' ? 0.12 * Math.sin(k * Math.PI) : 0
+      }
+      return time < LENGTH
+    })
+  }
+  let celebrateKey = ''
+  function celebrate(winners: string[]) {
+    const spots = winners.map(name => podiums.get(name)?.group.position).filter(Boolean) as THREE.Vector3[]
+    cones.forEach((cone, i) => {
+      const at = spots[i % Math.max(1, spots.length)]
+      cone.visible = !!at
+      if (at) cone.position.set(at.x, 3.1, at.z)
+    })
+    for (const name of winners) {
+      const p = podiums.get(name)
+      if (p) pose(p, 'right')
+    }
+    if (engine.reducedMotion) { engine.requestRender(); return } // spotlights and raised arms, no flying paper
+    const centre = spots[0] ?? new THREE.Vector3(0, 0, -1)
+    for (const b of bits) {
+      b.p.set(centre.x + (Math.random() - 0.5) * 3, 5.5 + Math.random() * 2, centre.z + (Math.random() - 0.5) * 3)
+      b.v.set((Math.random() - 0.5) * 2, -1.2 - Math.random() * 1.5, (Math.random() - 0.5) * 2)
+      b.r.set(Math.random() * 6, Math.random() * 6, Math.random() * 6)
+      b.spin = 4 + Math.random() * 6
+    }
+    confetti.visible = true
+    let time = 0
+    const LENGTH = 3.5
+    engine.animate('confetti', (dt) => {
+      time = Math.min(LENGTH, time + dt)
+      bits.forEach((b, i) => {
+        b.p.addScaledVector(b.v, dt)
+        b.r.x += b.spin * dt
+        b.r.y += b.spin * 0.7 * dt
+        dummy.position.copy(b.p)
+        dummy.rotation.copy(b.r)
+        dummy.updateMatrix()
+        confetti.setMatrixAt(i, dummy.matrix)
+      })
+      confetti.instanceMatrix.needsUpdate = true
+      for (const p of podiums.values()) if (winners.includes(p.name)) p.figure.position.y = Math.abs(Math.sin(time * 6)) * 0.2 * (1 - time / LENGTH)
+      if (time >= LENGTH) confetti.visible = false
+      return time < LENGTH
+    })
+  }
+  function calmStudio() {
+    cones.forEach((c) => { c.visible = false })
+    confetti.visible = false
+    engine.stopAnimation('confetti')
   }
 
   function update(game: any, nextFocus: QuizFocus = { canAnswer: false }) {
@@ -303,6 +418,7 @@ function build(engine: SceneEngine, state: any, focus: QuizFocus) {
       pad.topMat.emissive.set(colour)
       pad.topMat.emissiveIntensity = glow
       pad.group.userData.pick.disabled = !asking || !nextFocus.canAnswer
+      pad.group.userData.pick.label = option ? `Answer ${LETTERS[index]}: ${option}` : `Answer ${LETTERS[index]}` // read aloud on the hotspot
     })
 
     const moods = new Map<string, 'right' | 'wrong'>()
@@ -319,13 +435,28 @@ function build(engine: SceneEngine, state: any, focus: QuizFocus) {
         setLabel(podium, `${pick}:${right}`, podium.choiceMat, [LETTERS[pick]!], 128, 128, right ? '#46c07a' : '#e05a4f', '#ffffff')
       }
     }
+    if (nextFocus.audience && nextFocus.audience.key !== audienceKey) {
+      audienceKey = nextFocus.audience.key
+      audience(nextFocus.audience.mood)
+    }
+    if (nextFocus.celebrate && nextFocus.celebrate.key !== celebrateKey) {
+      celebrateKey = nextFocus.celebrate.key
+      celebrate(nextFocus.celebrate.winners)
+    } else if (!game || game.status !== 'finished') {
+      if (celebrateKey) { celebrateKey = ''; calmStudio() }
+    }
+    host.userData.pick.disabled = false
     const reaction = revealed ? `${game.game_id ?? game.id ?? ''}:${game.round}` : ''
     if (reaction !== reactedFor) {
       reactedFor = reaction
       for (const [name, podium] of podiums) pose(podium, moods.get(name) ?? 'idle')
+      engine.requestRender()
+    }
+    // Animate only a reveal the page saw arrive live (its audience key), once; a restored reveal just shows the pose.
+    if (reaction && moods.size && nextFocus.audience?.key === reaction && hoppedFor !== reaction) {
+      hoppedFor = reaction
       for (const [name, podium] of podiums) if (moods.get(name) === 'wrong') podium.head.rotation.x = 0 // the slump eases in
-      if (moods.size) react(moods)
-      else engine.requestRender()
+      react(moods)
     }
   }
   update(state, focus)

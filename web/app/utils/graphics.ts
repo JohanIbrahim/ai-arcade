@@ -4,11 +4,11 @@ export type Quality = 'low' | 'medium' | 'high'
 export type Motion = 'auto' | 'reduce' | 'full'
 
 /** fullscreen is the player's saved wish, not the actual mode: a browser only allows fullscreen from a click. */
-export interface GraphicsPrefs { quality: Quality, motion: Motion, sound: boolean, fullscreen: boolean }
+export interface GraphicsPrefs { quality: Quality, motion: Motion, sound: boolean, volume: number, fullscreen: boolean }
 
 export const GRAPHICS_KEY = 'arcade.graphics'
 // Every game is played in 3D (there is no Classic view since the redesign). Windowed by default.
-export const DEFAULT_PREFS: GraphicsPrefs = { quality: 'medium', motion: 'auto', sound: false, fullscreen: false }
+export const DEFAULT_PREFS: GraphicsPrefs = { quality: 'medium', motion: 'auto', sound: true, volume: 0.6, fullscreen: false }
 
 export interface QualityPreset { pixelRatio: number, maxPixels: number, antialias: boolean, shadows: boolean,
   shadowMapSize: number }
@@ -31,7 +31,8 @@ export function parsePrefs(raw: string | null | undefined): GraphicsPrefs {
   return {
     quality: pick(data.quality, ['low', 'medium', 'high'] as const, DEFAULT_PREFS.quality),
     motion: pick(data.motion, ['auto', 'reduce', 'full'] as const, DEFAULT_PREFS.motion),
-    sound: data.sound === true,
+    sound: typeof data.sound === 'boolean' ? data.sound : DEFAULT_PREFS.sound,
+    volume: typeof data.volume === 'number' && data.volume >= 0 && data.volume <= 1 ? data.volume : DEFAULT_PREFS.volume,
     fullscreen: data.fullscreen === true,
   }
 }
