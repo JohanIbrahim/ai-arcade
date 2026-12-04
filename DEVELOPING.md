@@ -99,6 +99,20 @@ tests from its own folder; one pytest across services would mix modules. The roo
 
 On Linux and macOS use `.venv/bin/python` instead of `.venv\Scripts\python`.
 
+Web (from `web/`): `npm test` (vitest: gate, timing, graphics settings) and the production build
+`node node_modules/@nuxt/cli/bin/nuxi.mjs build` (also run by `start.py`). `tests/system/test_web_bundle_secrecy.py`
+scans the built client for private game data. There is no TypeScript type check (`vue-tsc` is not installed).
+
+### 3D notes
+
+Rules: `docs/3D_UPGRADE_RULES.md`; progress and results: `docs/3D_PROGRESS.md`, `docs/3D_ACCEPTANCE.md`. Scenes are
+procedural three.js code in `web/app/scene/` (assets: `docs/3D_ASSETS.md`), loaded lazily by
+`components/GameScene.client.vue` inside the shared `components/GameShell.vue`. Use the practice model
+(`python scripts/start.py --practice`). Test hooks on a game page: `?gfx=fail` (start fails), `?gfx=stall` (start
+never finishes, 10 s timeout) and `?gfx=bench` (renderer measurements, `docs/3D_PERFORMANCE.md`). The built files
+are served pre-compressed (`nitro.compressPublicAssets`); every scene file ships inside `web/.output`, which
+start.py, Docker and the Player bundle all serve.
+
 All tests use the practice model, SQLite and in-memory or fake Redis: no Docker and no key. Every finished change
 keeps them green.
 

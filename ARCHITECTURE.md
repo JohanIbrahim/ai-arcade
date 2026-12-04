@@ -31,6 +31,22 @@ outcomes; the games push finished results to the gateway, which owns the leaderb
 | Harness (`harness/guard.py`) | Input cleaning, output validation, step and token budgets, timeouts, fallbacks | Making game decisions |
 | Model adapter (`llm.py`) | Turning `LLM_PROVIDER` + `LLM_MODEL` into the framework's model; the practice model | Seeing secrets |
 
+### The 3D pages
+
+The 3D scenes add no new path to the server. On a game page:
+
+```
+3D scene (canvas, three.js)  --pick: "suspect s2", "pad 1", "tomato"-->  page (GameShell + HTML panel)
+HTML buttons, forms, keys    --------------------------------------->  page
+page  --one command-->  game controller (useMystery / useKitchen / useQuiz, one request gate per game)
+controller  --existing /api/... call-->  Nuxt server routes  -->  gateway  -->  game service
+```
+
+The scene only shows public state and reports what the player picked; it never calls the API. Each game has one
+controller and one gate (one command at a time, no automatic resend; an uncertain reply is followed by a GET), kept
+outside the canvas, so a graphics failure, Retry 3D, a quality change or fullscreen never repeats or loses a
+command, and the quiz countdown comes only from the server's reply.
+
 ## One click, step by step
 
 Example: the player asks a suspect a question in Midnight Mansion.

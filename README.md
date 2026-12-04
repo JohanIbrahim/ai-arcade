@@ -86,6 +86,25 @@ is one program on one computer; they reset when you close the app.
 
 ---
 
+## Playing in 3D
+
+Every game is played on a large 3D stage, with the game's panel beside it (or as a sheet you pull up on a phone).
+The panel holds every action as an ordinary button or form, so the whole game also works by keyboard and touch.
+
+| Control | What it does |
+|---|---|
+| Click or tap an object | Selects it (a suspect, a room, a fridge item, an answer pad). Only a button press or a pad tap sends a command |
+| Drag / scroll or pinch | Look around / zoom. **Reset camera** returns to the start view |
+| **Help** | The short "How to play" card (shown once on your first visit) |
+| **Settings** | Quality (Low, Medium, High: sharper picture and shadows cost more) and Motion (follow the system, reduced or full) |
+| **Fullscreen** / **Exit fullscreen** | Plays fullscreen; Esc also leaves. The choice is remembered but the browser asks for a click each visit |
+| **Hide panel** / **Show panel** | Gives the stage the full width |
+
+If the graphics fail (old browser, no WebGL 2, the GPU was reset), the stage shows the reason and **Retry 3D**; the
+game, any running timer and your typed text are kept, and the panel still plays the whole game. There is no 2D
+version. The games have no sound. Everything the scenes need ships with the app (no downloads from the internet).
+Known limits: real browser fullscreen, phones and screen readers have not been tested on real devices.
+
 ## Game rules and leaderboards
 
 Every game has its own leaderboard. Only the server writes to it (a game pushes the finished result to the
