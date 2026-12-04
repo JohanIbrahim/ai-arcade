@@ -18,7 +18,7 @@ import proxy
 import recorder
 import results
 import security
-from arcade import internal_only
+from arcade import internal_only, is_fake, llm_settings
 from db import User, get_db, init_db
 from security import signed_in
 from service import add_error_handlers, add_request_context, error_body, note_refusal
@@ -122,7 +122,8 @@ async def health(db: Session = Depends(get_db)):
     games = {game: {"available": available} for game, available in zip(results.GAMES, up)}
     status = "ok" if database and limiter and all(up) else "degraded"
     return {"status": status, "service": "gateway", "database": database,
-            "rate_limiter": {"backend": limits.store.name, "available": limiter}, "games": games}
+            "rate_limiter": {"backend": limits.store.name, "available": limiter}, "games": games,
+            "model": {"provider": llm_settings()["LLM_PROVIDER"], "practice": is_fake()}}
 
 
 @app.post("/auth/register", status_code=201)
