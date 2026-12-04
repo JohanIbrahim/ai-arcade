@@ -18,12 +18,15 @@ import proxy
 import recorder
 import results
 import security
-from arcade import internal_only, is_fake, llm_settings
+from arcade import internal_only, is_fake, llm_settings, password_reset_on
 from db import User, get_db, init_db
 from security import signed_in
 from service import add_error_handlers, add_request_context, error_body, note_refusal
 
 LONG = 1024
+
+
+RESET_OFF = "Password reset is off because email is not configured."
 
 
 class RegisterBody(BaseModel):
@@ -123,7 +126,8 @@ async def health(db: Session = Depends(get_db)):
     status = "ok" if database and limiter and all(up) else "degraded"
     return {"status": status, "service": "gateway", "database": database,
             "rate_limiter": {"backend": limits.store.name, "available": limiter}, "games": games,
-            "model": {"provider": llm_settings()["LLM_PROVIDER"], "practice": is_fake()}}
+            "model": {"provider": llm_settings()["LLM_PROVIDER"], "practice": is_fake()},
+            "password_reset": password_reset_on()}
 
 
 @app.post("/auth/register", status_code=201)
@@ -147,6 +151,8 @@ def login(body: LoginBody, request: Request, response: Response, db: Session = D
 
 @app.post("/auth/forgot")
 def forgot(body: ForgotBody, request: Request, background: BackgroundTasks, db: Session = Depends(get_db)):
+    if not password_reset_on():
+        raise accounts.AccountError(RESET_OFF, 503, "reset_disabled")
     limits.take("forgot", f"{limits.client_ip(request)}:{(body.email or '').strip().lower()}")
     message = accounts.request_reset(db, body.email,
                                      send=lambda to, link: background.add_task(mailer.send_reset_link, to, link))

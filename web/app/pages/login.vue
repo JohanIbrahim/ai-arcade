@@ -3,6 +3,9 @@
 // The reset token arrives in the URL fragment (#token=...), never the query string: it is read once,
 // kept in memory, sent in the request body, and the fragment is removed from the address bar at once.
 const { login, register, forgot, reset } = useAuth()
+const { health, load: loadHealth } = useHealth()
+// The Player build without email: say so instead of offering a link that never arrives.
+const resetOff = computed(() => health.value?.password_reset === false)
 const notice = useNotice()
 const route = useRoute()
 type Tab = 'signin' | 'register' | 'forgot' | 'reset'
@@ -14,6 +17,7 @@ const form = reactive({ email: '', username: '', password: '', again: '' })
 const rules = ref<{ allMet: boolean } | null>(null)
 
 onMounted(() => {
+  if (!health.value) loadHealth()
   const hash = window.location.hash
   if (hash.startsWith('#token=')) {
     resetToken.value = decodeURIComponent(hash.slice('#token='.length))
@@ -59,7 +63,7 @@ async function submit() {
 const canSubmit = computed(() => {
   if (busy.value) return false
   if (tab.value === 'signin') return !!form.email && !!form.password
-  if (tab.value === 'forgot') return !!form.email
+  if (tab.value === 'forgot') return !!form.email && !resetOff.value
   if (tab.value === 'reset') return !!resetToken.value && !!rules.value?.allMet
   return !!form.email && !!form.username && !!rules.value?.allMet
 })
@@ -76,6 +80,9 @@ const canSubmit = computed(() => {
       <button v-if="resetToken" :class="{ active: tab === 'reset' }" role="tab" @click="choose('reset')">New password</button>
     </div>
     <div v-if="done" class="notice ok">{{ done }}</div>
+    <div v-if="tab === 'forgot' && resetOff" class="notice">
+      Password reset is off. The person who installed the arcade can add an email in "Model settings" to turn it on.
+    </div>
     <form class="card" @submit.prevent="submit">
       <div v-if="tab !== 'reset'" class="field">
         <label for="email">Email</label>
@@ -102,7 +109,7 @@ const canSubmit = computed(() => {
         </button>
         <span v-if="busy" class="muted dots">Working</span>
       </div>
-      <p v-if="tab === 'forgot'" class="small muted" style="margin-top:.8rem">
+      <p v-if="tab === 'forgot' && !resetOff" class="small muted" style="margin-top:.8rem">
         If that email has an account, a link is on its way. It works once, for 30 minutes.
       </p>
     </form>

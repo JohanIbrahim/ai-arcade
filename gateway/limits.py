@@ -7,7 +7,7 @@ from datetime import datetime, timedelta, timezone
 from fastapi import HTTPException
 
 import config
-from arcade import setting
+from arcade import is_player, setting
 
 clock = time.time
 
@@ -118,6 +118,9 @@ class RedisStore:
 
 
 def make_store():
+    # The Player build is one process on one computer: counters live in memory (README says so).
+    if is_player():
+        return MemoryStore()
     backend = setting("RATE_LIMIT_BACKEND", "redis" if setting("REDIS_URL", "") else "memory").lower()
     if backend == "redis":
         import redis

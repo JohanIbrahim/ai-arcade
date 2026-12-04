@@ -35,6 +35,42 @@ def venv_python(folder):
     return base / "Scripts" / "python.exe" if WINDOWS else base / "bin" / "python"
 
 
+class Layout:
+    """Where the code, the Pythons and node are: a developer checkout (one venv per service) or an installed
+    Player bundle (bundle.json next to app/: one bundled Python, each service with its own _deps folder)."""
+
+    def __init__(self, root=ROOT, bundle=None):
+        self.root = Path(root)
+        self.bundle = bundle
+
+    @classmethod
+    def detect(cls, start=None):
+        here = Path(start or __file__).resolve()
+        for folder in (here.parent, *here.parents):
+            if (folder / "bundle.json").exists():
+                return cls(folder, json.loads((folder / "bundle.json").read_text(encoding="utf-8")))
+        return cls()
+
+    def app(self, *parts):
+        return self.root.joinpath(self.bundle["app"], *parts) if self.bundle else self.root.joinpath(*parts)
+
+    def python(self, service):
+        return self.root / self.bundle["python"] if self.bundle else venv_python(service)
+
+    def pythonpath(self, service):
+        folders = [self.app(service)]
+        if self.bundle:
+            folders.append(self.app(service, "_deps"))
+        folders += [self.app("shared"), self.app("harness")]
+        return os.pathsep.join(str(folder) for folder in folders)
+
+    def node(self):
+        return str(self.root / self.bundle["node"]) if self.bundle else (shutil.which("node") or "node")
+
+    def web_server(self):
+        return self.app("web", ".output", "server", "index.mjs")
+
+
 def read_env_names(path):
     """Values from a KEY=VALUE file (the developer's .env). Used only to build the child environment;
     nothing from it is printed."""
@@ -109,17 +145,18 @@ def service_env(mode, data_dir, overrides=None, https=False):
     return env
 
 
-def commands(web="built"):
+def commands(web="built", layout=None):
     """How each process is started: (name, command, working folder)."""
+    layout = layout or Layout()
     result = []
     for name in PYTHON_SERVICES:
-        result.append((name, [str(venv_python(name)), "-m", "uvicorn", "main:app", "--no-proxy-headers", "--host", HOST,
-                              "--port", str(PORTS[name])], ROOT / name))
-    node = shutil.which("node") or "node"
-    if web == "dev":
+        result.append((name, [str(layout.python(name)), "-m", "uvicorn", "main:app", "--no-proxy-headers",
+                              "--host", HOST, "--port", str(PORTS[name])], layout.app(name)))
+    node = layout.node()
+    if web == "dev" and not layout.bundle:
         result.append(("web", [node, str(NUXI), "dev", "--port", str(PORTS["web"]), "--host", HOST], ROOT / "web"))
     else:
-        result.append(("web", [node, str(WEB_SERVER)], ROOT / "web"))
+        result.append(("web", [node, str(layout.web_server())], layout.app("web")))
     return result
 
 
@@ -137,8 +174,9 @@ def port_in_use(port):
         return sock.connect_ex((HOST, port)) == 0
 
 
-def launch(env, log_dir, web="built", detach=True):
+def launch(env, log_dir, web="built", detach=True, layout=None):
     """Start every process. Returns {name: pid}."""
+    layout = layout or Layout()
     log_dir = Path(log_dir)
     log_dir.mkdir(parents=True, exist_ok=True)
     pids = {}
@@ -148,8 +186,10 @@ def launch(env, log_dir, web="built", detach=True):
             flags["creationflags"] = subprocess.CREATE_NEW_PROCESS_GROUP | getattr(subprocess, "CREATE_NO_WINDOW", 0)
         else:
             flags["start_new_session"] = True
-    for name, command, folder in commands(web):
-        child_env = web_env(env) if name == "web" else dict(env, SERVICE_NAME=name)
+    for name, command, folder in commands(web, layout):
+        child_env = web_env(env) if name == "web" else dict(env, SERVICE_NAME=name, PYTHONPATH=layout.pythonpath(name))
+        if layout.bundle:
+            child_env["PYTHONNOUSERSITE"] = "1"  # only the bundled packages, never the player's own
         out = open(log_dir / f"{name}.out", "a", encoding="utf-8")
         process = subprocess.Popen(command, cwd=folder, env=child_env, stdout=out, stderr=subprocess.STDOUT,
                                    stdin=subprocess.DEVNULL, **flags)

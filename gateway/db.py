@@ -5,9 +5,10 @@ from sqlalchemy import DateTime, ForeignKey, Index, String, create_engine, event
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, sessionmaker
 
 import config
-from arcade import setting
+from arcade import data_dir, is_player, setting
 
-DATABASE_URL = setting("DATABASE_URL")
+# The Player build keeps accounts in a SQLite file in the player's own data folder (ARCADE_DATA_DIR).
+DATABASE_URL = setting("DATABASE_URL", f"sqlite:///{(data_dir() / 'gateway.db').as_posix()}" if is_player() else None)
 IS_SQLITE = DATABASE_URL.startswith("sqlite")
 
 engine = create_engine(DATABASE_URL, connect_args={"check_same_thread": False} if IS_SQLITE else {},

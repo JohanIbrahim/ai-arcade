@@ -32,6 +32,20 @@ def is_fake():
     return llm_settings()["LLM_PROVIDER"].lower() == "fake"
 
 
+def arcade_mode():
+    """developer (default) or player (the installed Player build)."""
+    return setting("ARCADE_MODE", "developer").lower()
+
+
+def is_player():
+    return arcade_mode() == "player"
+
+
+def password_reset_on():
+    """Reset mail works in the developer build (Mailpit) and in the Player build only once the player added email."""
+    return not is_player() or bool(setting("SMTP_HOST", ""))
+
+
 def secret_matches(given):
     expected = setting("INTERNAL_SECRET").encode("utf-8")
     return hmac.compare_digest((given or "").encode("utf-8"), expected)

@@ -1,0 +1,227 @@
+"""Player build (ARCADE_MODE=player): data folder, in-memory limits, reset-off without email, settings file."""
+import json
+import os
+import subprocess
+import sys
+import urllib.error
+
+import httpx
+import pytest
+
+from helpers.services import ROOT, Service, base_env, services_available, venv_python
+
+sys.path.insert(0, str(ROOT / "scripts"))
+import arcade_runner  # noqa: E402
+import build_player  # noqa: E402
+import player_settings  # noqa: E402
+
+needs = pytest.mark.skipif(not services_available("gateway"), reason="gateway venv missing")
+
+
+@pytest.fixture
+def player_gateway(tmp_path):
+    def start(**extra):
+        service = Service("gateway", data_dir=tmp_path, ARCADE_MODE="player", ARCADE_DATA_DIR=tmp_path,
+                          RATE_LIMIT_BACKEND="redis", REDIS_URL="redis://127.0.0.1:1/0", **extra)
+        service.env.pop("DATABASE_URL", None)
+        started.append(service.start())
+        return service
+    started = []
+    yield start
+    for service in started:
+        service.stop()
+
+
+# ---- the gateway in player mode ------------------------------------------------------------------------
+
+@needs
+def test_player_mode_uses_sqlite_in_the_data_folder_and_memory_limits(player_gateway, tmp_path):
+    gateway = player_gateway()
+    health = httpx.get(gateway.url + "/health", timeout=10).json()
+    assert health["database"] is True and health["rate_limiter"] == {"backend": "memory", "available": True}
+    assert (tmp_path / "gateway.db").exists()
+    password = "Player-Horse-Battery-5"
+    made = httpx.post(gateway.url + "/auth/register", json={"email": "p@example.com", "username": "player_one",
+                                                            "password": password, "password_again": password})
+    assert made.status_code == 201
+    codes = [httpx.post(gateway.url + "/auth/login", json={"email": "p@example.com", "password": "Wrong-Pass-11"}
+                        ).status_code for _ in range(6)]
+    assert codes[-1] == 429, "the in-memory limiter still limits"
+
+
+@needs
+def test_without_email_password_reset_is_off(player_gateway):
+    gateway = player_gateway()
+    assert httpx.get(gateway.url + "/health", timeout=10).json()["password_reset"] is False
+    reply = httpx.post(gateway.url + "/auth/forgot", json={"email": "p@example.com"}, timeout=10)
+    assert reply.status_code == 503
+    assert reply.json() == {"message": "Password reset is off because email is not configured.",
+                            "code": "reset_disabled"}
+
+
+@needs
+def test_with_email_password_reset_is_on(player_gateway):
+    gateway = player_gateway(SMTP_HOST="127.0.0.1", SMTP_PORT="1")
+    assert httpx.get(gateway.url + "/health", timeout=10).json()["password_reset"] is True
+    reply = httpx.post(gateway.url + "/auth/forgot", json={"email": "p@example.com"}, timeout=10)
+    assert reply.status_code == 200 and "link" in reply.json()["message"].lower()
+
+
+def test_login_page_says_reset_is_off():
+    page = (ROOT / "web" / "app" / "pages" / "login.vue").read_text(encoding="utf-8")
+    assert "Password reset is off" in page and "password_reset === false" in page
+
+
+# ---- the settings file -------------------------------------------------------------------------------------
+
+PROVIDER_CASES = {
+    "openai": {"model": "gpt-4o-mini", "api_key": "k-openai-1"},
+    "anthropic": {"model": "claude-3-5-haiku-latest", "api_key": "k-anthropic-1"},
+    "google": {"model": "gemini-2.5-flash", "api_key": "k-google-1"},
+    "openrouter": {"model": "openai/gpt-4o-mini", "api_key": "k-openrouter-1"},
+    "ollama": {"model": "llama3.2", "api_key": ""},
+    "custom": {"model": "my-model", "api_key": "k-custom-1", "base_url": "http://127.0.0.1:8080/v1"},
+}
+
+
+def test_settings_round_trip_and_stay_private(tmp_path):
+    saved = player_settings.save(tmp_path, {"provider": "OpenAI", "model": " gpt-4o-mini ", "api_key": "k-1",
+                                            "smtp_host": "", "unknown": "dropped"})
+    assert saved["provider"] == "openai" and saved["model"] == "gpt-4o-mini" and "unknown" not in saved
+    assert player_settings.load(tmp_path) == saved
+    if os.name != "nt":
+        assert oct((tmp_path / "player_settings.json").stat().st_mode & 0o777) == "0o600"
+    assert player_settings.load(tmp_path / "nowhere") is None
+    assert player_settings.as_env(None) == {"LLM_PROVIDER": "fake", "LLM_MODEL": "fake"}
+
+
+def test_settings_problems_are_plain():
+    assert player_settings.problems({"provider": "openai", "model": "gpt-4o-mini"}) == ["This provider needs an API key."]
+    assert "bare model name" in player_settings.problems({"provider": "openai", "model": "openai/gpt-4o",
+                                                          "api_key": "k"})[0]
+    assert player_settings.problems({"provider": "custom", "model": "m"})[0].startswith("A custom provider needs")
+    assert player_settings.problems({"provider": "ollama", "model": "llama3.2"}) == []
+    assert player_settings.problems({"provider": "fake"}) == []
+    mail = player_settings.problems({"provider": "fake", "smtp_host": "smtp.gmail.com"})
+    assert mail and "app password" in mail[0]
+
+
+ADAPTER_PROBES = {
+    "mystery": "import llm; from arcade import llm_settings as s; v = s(); "
+               "print(llm.provider_name(v['LLM_PROVIDER']), v['LLM_MODEL'], v['LLM_API_KEY'], v['LLM_BASE_URL'])",
+    "kitchen": "import llm; from arcade import llm_settings as s; v = s(); "
+               "print(llm.provider_prefix() + '/' + llm.model_name(), v['LLM_API_KEY'], v['LLM_BASE_URL'])",
+    "quiz": "import llm; from arcade import llm_settings as s; v = s(); p = v['LLM_PROVIDER']; "
+            "print(llm.LITELLM_PREFIX.get(p, p) + '/' + llm.model_name(), v['LLM_API_KEY'], v['LLM_BASE_URL'])",
+}
+EXPECTED = {
+    "mystery": {"openai": "openai", "anthropic": "anthropic", "google": "google_genai", "openrouter": "openai",
+                "ollama": "ollama", "custom": "openai"},
+    "kitchen": {"openai": "openai", "anthropic": "anthropic", "google": "gemini", "openrouter": "openrouter",
+                "ollama": "ollama", "custom": "openai"},
+    "quiz": {"openai": "openai", "anthropic": "anthropic", "google": "gemini", "openrouter": "openrouter",
+             "ollama": "ollama", "custom": "openai"},
+}
+
+
+@pytest.mark.parametrize("game", ["mystery", "kitchen", "quiz"])
+def test_settings_reach_every_framework(game, tmp_path):
+    if not services_available(game):
+        pytest.skip(f"{game} venv missing")
+    lines = []
+    for provider, values in PROVIDER_CASES.items():
+        saved = player_settings.save(tmp_path / provider, {"provider": provider, **values})
+        env = base_env(tmp_path, ARCADE_MODE="player", **player_settings.as_env(player_settings.load(tmp_path / provider)))
+        env.pop("LLM_PROVIDER_OVERRIDE", None)
+        lines.append((provider, saved))
+        probe = subprocess.run([str(venv_python(game)), "-c", ADAPTER_PROBES[game]], cwd=ROOT / game, env=env,
+                               capture_output=True, text=True, timeout=180)
+        assert probe.returncode == 0, probe.stderr[-1500:]
+        words = probe.stdout.strip().splitlines()[-1].split(" ")
+        prefix = EXPECTED[game][provider]
+        if game == "mystery":
+            assert words[0] == prefix and words[1] == values["model"]
+        else:
+            assert words[0] == f"{prefix}/{values['model']}"
+        assert values["api_key"] in words, f"{game} {provider}: key not passed through"
+        assert saved["base_url"] in words or not saved["base_url"]
+
+
+# ---- Test Key -------------------------------------------------------------------------------------------------
+
+def test_test_key_builds_the_right_request_for_each_provider():
+    url, body, headers = player_settings.test_request({"provider": "anthropic", "model": "m", "api_key": "k"})
+    assert url == "https://api.anthropic.com/v1/messages" and headers["x-api-key"] == "k" and body["max_tokens"] == 1
+    url, _, headers = player_settings.test_request({"provider": "google", "model": "gemini-2.5-flash", "api_key": "k"})
+    assert "generativelanguage.googleapis.com" in url and headers["x-goog-api-key"] == "k"
+    url, _, headers = player_settings.test_request({"provider": "openai", "model": "m", "api_key": "k"})
+    assert url == "https://api.openai.com/v1/chat/completions" and headers["authorization"] == "Bearer k"
+    url, _, _ = player_settings.test_request({"provider": "openrouter", "model": "a/b", "api_key": "k"})
+    assert url == "https://openrouter.ai/api/v1/chat/completions"
+    url, _, headers = player_settings.test_request({"provider": "ollama", "model": "llama3.2"})
+    assert url == "http://127.0.0.1:11434/v1/chat/completions" and "authorization" not in headers
+    url, _, _ = player_settings.test_request({"provider": "custom", "model": "m", "base_url": "http://h:9/v1/"})
+    assert url == "http://h:9/v1/chat/completions"
+
+
+def test_test_key_reports_success_and_exact_errors():
+    sent = []
+    ok, message = player_settings.test_key({"provider": "openai", "model": "gpt-4o-mini", "api_key": "k"},
+                                           post=lambda *call: sent.append(call) or {})
+    assert ok and message == "Connection verified!" and sent
+
+    def refuse(url, body, headers):
+        raise urllib.error.HTTPError(url, 401, "Unauthorized", {}, None)
+    ok, message = player_settings.test_key({"provider": "openai", "model": "gpt-4o-mini", "api_key": "bad"},
+                                           post=refuse)
+    assert not ok and "HTTP 401" in message and "Check the API key" in message
+
+    def offline(url, body, headers):
+        raise urllib.error.URLError("no route")
+    ok, message = player_settings.test_key({"provider": "ollama", "model": "llama3.2"}, post=offline)
+    assert not ok and "Cannot reach the server" in message
+    assert player_settings.test_key({"provider": "fake"}) == (True, "The practice model needs no key. Connection verified!")
+    assert player_settings.test_key({"provider": "openai", "model": "gpt-4o-mini"})[0] is False
+
+
+# ---- the launcher's layout and the bundle -----------------------------------------------------------------------
+
+def test_bundle_layout_is_detected(tmp_path):
+    (tmp_path / "app" / "launcher").mkdir(parents=True)
+    (tmp_path / "bundle.json").write_text(json.dumps({"python": "runtime/python/python.exe",
+                                                      "node": "runtime/node/node.exe", "app": "app"}))
+    layout = arcade_runner.Layout.detect(tmp_path / "app" / "launcher" / "player_launcher.py")
+    assert layout.bundle and layout.python("quiz") == tmp_path / "runtime/python/python.exe"
+    assert str(tmp_path / "app" / "quiz" / "_deps") in layout.pythonpath("quiz")
+    names = {name: command for name, command, _ in arcade_runner.commands("built", layout)}
+    assert names["web"][1].endswith(os.path.join("app", "web", ".output", "server", "index.mjs"))
+    assert arcade_runner.Layout.detect().bundle is None
+
+
+def test_player_data_folder_is_outside_the_install():
+    folder = player_settings.default_data_dir()
+    assert ROOT not in folder.parents or os.environ.get("ARCADE_DATA_DIR")
+    assert folder.name in ("AIArcade", "ai-arcade") or os.environ.get("ARCADE_DATA_DIR")
+
+
+def test_dry_run_build_plan():
+    args = ["--dry-run"] + (["--skip-web-build"] if (ROOT / "web" / ".output").exists() else [])
+    finished = subprocess.run([sys.executable, str(ROOT / "scripts" / "build_player.py"), *args], cwd=ROOT,
+                              capture_output=True, text=True, timeout=120)
+    assert finished.returncode == 0, finished.stdout
+    assert "Dry run" in finished.stdout and "audit" in finished.stdout
+    assert not (ROOT / "dist").exists() or not any((ROOT / "dist").iterdir())
+
+
+def test_audit_catches_anything_that_must_not_ship(tmp_path):
+    (tmp_path / "app" / "gateway").mkdir(parents=True)
+    (tmp_path / "app" / "gateway" / "main.py").write_text("print('ok')\n")
+    assert build_player.audit(tmp_path) == []
+    (tmp_path / ".env").write_text("LLM_API_KEY=x\n")
+    (tmp_path / "app" / "gateway" / "gateway.db").write_bytes(b"")
+    (tmp_path / "app" / "player_settings.json").write_text("{}")
+    (tmp_path / "app" / "gateway" / "keys.py").write_text('K = "sk-proj-' + "A" * 24 + '"\n')
+    (tmp_path / "app" / "tests").mkdir()
+    found = " ".join(build_player.audit(tmp_path))
+    for needle in (".env", "gateway.db", "player_settings.json", "keys.py", "app/tests/"):
+        assert needle in found
