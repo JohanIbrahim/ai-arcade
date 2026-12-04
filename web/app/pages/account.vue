@@ -21,6 +21,7 @@ async function run(work: () => Promise<string>) {
   }
 }
 
+const nuxtApp = useNuxtApp()
 const changeUsername = () => run(async () => {
   const me = await api<Player>('/api/auth/change-username', { method: 'POST',
     body: { current_password: names.current, username: names.username } })
@@ -38,8 +39,8 @@ const changePassword = () => run(async () => {
 
 const deleteAccount = () => run(async () => {
   await api('/api/auth/account', { method: 'DELETE', body: { password: removal.password } })
+  nuxtApp.runWithContext(() => forgetPlayerGames())
   user.value = null
-  if (import.meta.client) ['arcade.mystery.game', 'arcade.kitchen.order', 'arcade.quiz.game'].forEach(key => localStorage.removeItem(key))
   await navigateTo('/login')
   return ''
 })

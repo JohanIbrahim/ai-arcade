@@ -65,6 +65,14 @@ const pendingLabel = computed(() => ({ ask: 'Waiting for an answer', search: 'Se
   files: 'Reading the case files', accuse: 'Making the accusation', confirm: 'Settling the accusation',
   start: 'Opening a new case' } as Record<string, string>)[pending.value ?? ''] ?? '')
 
+// Screen readers hear each finished line once (who said what), never every streamed word: the transcript itself
+// is not a live region, this short status is.
+const announce = ref('')
+watch(() => game.value?.history?.length ?? 0, (now, before) => {
+  if (!before || now <= before) return
+  const line = game.value.history[now - 1]
+  announce.value = line ? `${line.who}: ${line.text}` : ''
+})
 watch(() => [game.value?.history?.length, streaming.value], async () => {
   await nextTick()
   if (chat.value && following.value) chat.value.scrollTop = chat.value.scrollHeight
@@ -255,7 +263,8 @@ const kind = (who: string) => who === 'detective' ? 'detective' : (who === 'narr
 
         <div class="card">
           <h3>Interrogation</h3>
-          <div ref="chat" class="chat" aria-live="polite" tabindex="0" aria-label="Transcript" @scroll="onChatScroll">
+          <p class="sr-only" role="status">{{ announce }}</p>
+          <div ref="chat" class="chat" tabindex="0" aria-label="Transcript" @scroll="onChatScroll">
             <p v-if="!game.history.length" class="muted">Pick a suspect and ask your first question.</p>
             <div v-for="(line, index) in game.history" :key="index" :class="['bubble', kind(line.who)]">
               <span class="who">{{ line.who }}</span>{{ line.text }}
