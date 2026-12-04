@@ -19,6 +19,7 @@ const INIT_TIMEOUT_MS = 10000
 const LOADERS: Record<string, () => Promise<{ default: SceneModule }>> = {
   mystery: () => import('~/scene/mystery'),
   kitchen: () => import('~/scene/kitchen'),
+  quiz: () => import('~/scene/quiz'),
 }
 
 const box = ref<HTMLElement | null>(null)

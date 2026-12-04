@@ -1,5 +1,12 @@
 <script setup lang="ts">
-const { game, busy, secondsLeft, resume, start, next, answer, finish, forget } = useQuiz()
+// Quiz Showdown. One controller (useQuiz) drives both views; the 3D answer pads and the HTML buttons call the same
+// guarded answer with the server's original option index. Correct/incorrect, contestant picks and scores are
+// shown only from the server's reveal.
+const { game, busy, pending, pendingChoice, secondsLeft, resume, start, next, answer, finish, forget } = useQuiz()
+const { prefs, reducedMotion, show3d, useClassic } = useGraphics()
+const scene = ref<{ resetCamera: () => void } | null>(null)
+const sceneReady = ref(false)
+const hovered = ref<{ kind: string, id: string, label: string, disabled?: boolean } | null>(null)
 const topic = ref('General Knowledge')
 const TOPICS = ['General Knowledge', 'World History', 'Science', 'Geography', 'Sport', 'Music', 'Films', 'Food']
 const board = ref<{ load: () => void } | null>(null)
@@ -11,6 +18,30 @@ const showingReveal = computed(() => game.value?.phase === 'ready' && last.value
 const finished = computed(() => game.value?.status === 'finished')
 watch(finished, (now) => { if (now) setTimeout(() => board.value?.load(), 800) })
 const go = (work: () => Promise<any>) => work().catch(() => {})
+const asking = computed(() => game.value?.phase === 'asking' && !!game.value?.question)
+const canAnswer = computed(() => asking.value && !busy.value && !game.value?.answered)
+// A timed round is requested only once the studio is drawn, or Classic is in use (a failed or stalled 3D scene
+// switches to Classic, so this never blocks play). Loading never requests a round by itself.
+const viewReady = computed(() => !show3d.value || sceneReady.value)
+const focus = computed(() => ({ canAnswer: canAnswer.value, pendingChoice: pendingChoice.value,
+  hover: hovered.value ? `${hovered.value.kind}:${hovered.value.id}` : '' }))
+const sceneHint = computed(() => {
+  if (hovered.value?.kind === 'answer' && asking.value) {
+    const i = Number(hovered.value.id)
+    return canAnswer.value ? `Click to answer ${'ABCD'[i]}: ${game.value.question.options[i]}` : 'Your answer is locked in'
+  }
+  if (!game.value) return 'Choose a topic below'
+  if (asking.value) return game.value.answered ? `Locked in: ${'ABCD'[game.value.player_choice]}` : 'Step on a pad (or use the buttons) to answer'
+  return game.value.status === 'finished' ? 'Game over' : `Round ${game.value.round} of ${game.value.rounds}`
+})
+watch(show3d, (on) => { if (!on) sceneReady.value = false })
+function onSceneFailed(reason: string) {
+  sceneReady.value = false
+  useClassic(reason)
+}
+function onPick(pick: { kind: string, id: string }) {
+  if (pick.kind === 'answer' && canAnswer.value) go(() => answer(Number(pick.id)))
+}
 
 function optionClass(index: number) {
   if (!showingReveal.value) return game.value?.player_choice === index ? 'chosen' : ''
@@ -26,15 +57,20 @@ function optionClass(index: number) {
       <NuxtLink to="/games/quiz/leaderboard">Full leaderboard</NuxtLink>
     </div>
     <h1 style="margin-top:.6rem">Quiz Showdown</h1>
+    <ViewControls :can-reset="sceneReady" @reset="scene?.resetCamera()" />
     <div class="game-layout">
       <section class="stack">
+        <GameScene v-if="show3d" ref="scene" game="quiz" :state="game" :focus="focus" :quality="prefs.quality"
+                   :reduced-motion="reducedMotion" label="The quiz studio: host, stage screen, four podiums and the four answer pads"
+                   :hint="sceneReady ? sceneHint : ''" @hover="hovered = $event"
+                   @pick="onPick" @ready="sceneReady = true" @failed="onSceneFailed" />
         <form v-if="!game" class="card" @submit.prevent="go(() => start(topic))">
           <h2>Choose a topic</h2>
           <p class="muted small">Five rounds against Rookie, the Professor and the Joker. 30 seconds per question, 10 points per right answer.</p>
           <div class="row">
             <select v-model="topic" style="width:auto" aria-label="Topic"><option v-for="t in TOPICS" :key="t">{{ t }}</option></select>
             <input v-model="topic" maxlength="40" placeholder="or type your own" style="flex:1" aria-label="Custom topic">
-            <button class="primary" :disabled="busy || !topic.trim()">Start</button>
+            <button class="primary" :disabled="busy || !topic.trim()">{{ pending === 'start' ? 'Starting…' : 'Start' }}</button>
           </div>
         </form>
 
@@ -54,14 +90,16 @@ function optionClass(index: number) {
             <h2 style="margin-top:1rem">{{ game.question.question }}</h2>
             <div class="options">
               <button v-for="(option, index) in game.question.options" :key="index" :class="optionClass(index)"
-                      :disabled="busy || game.answered" @click="go(() => answer(index))">
+                      :disabled="!canAnswer" :aria-pressed="game.answered ? game.player_choice === index : pendingChoice === index"
+                      @click="go(() => answer(index))">
                 <strong>{{ 'ABCD'[index] }}</strong>&nbsp; {{ option }}
               </button>
             </div>
-            <p v-if="game.answered" class="small muted" style="margin-top:.6rem">Answer locked in{{ game.late ? ' (too late, it scores 0)' : '' }}.</p>
+            <p v-if="pending === 'answer'" class="small muted dots" role="status" style="margin-top:.6rem">Sending answer {{ 'ABCD'[pendingChoice ?? 0] }}</p>
+            <p v-else-if="game.answered" class="small" role="status" style="margin-top:.6rem">Answer{{ (game.player_choice ?? null) !== null ? ` ${'ABCD'[game.player_choice]}` : '' }} locked in{{ game.late ? ' (too late, it scores 0)' : '' }}. The result comes with the reveal.</p>
             <p v-else-if="secondsLeft === 0" class="small muted" style="margin-top:.6rem">Time is up.</p>
             <button class="primary" style="margin-top:.8rem" :disabled="busy" @click="go(finish)">
-              {{ busy ? 'The panel is answering…' : 'Reveal the answer' }}</button>
+              {{ pending === 'finish' ? 'The panel is answering…' : 'Reveal the answer' }}</button>
           </div>
 
           <div v-if="showingReveal" class="card">
@@ -82,8 +120,8 @@ function optionClass(index: number) {
               </tbody>
             </table>
             <div class="row" style="margin-top:.8rem">
-              <button v-if="!finished" class="primary" :disabled="busy" @click="go(next)">
-                {{ busy ? 'Writing the next question…' : 'Next question' }}</button>
+              <button v-if="!finished" class="primary" :disabled="busy || !viewReady" @click="go(next)">
+                {{ pending === 'next' ? 'Writing the next question…' : !viewReady ? 'Preparing the studio…' : 'Next question' }}</button>
               <template v-else>
                 <strong>Game over.</strong>
                 <button class="primary" @click="forget">Play again</button>
@@ -92,7 +130,8 @@ function optionClass(index: number) {
           </div>
 
           <div v-if="game.phase === 'ready' && game.round === 0" class="card">
-            <button class="primary" :disabled="busy" @click="go(next)">{{ busy ? 'Writing the question…' : 'First question' }}</button>
+            <button class="primary" :disabled="busy || !viewReady" @click="go(next)">
+              {{ pending === 'next' ? 'Writing the question…' : !viewReady ? 'Preparing the studio…' : 'First question' }}</button>
           </div>
         </template>
       </section>
