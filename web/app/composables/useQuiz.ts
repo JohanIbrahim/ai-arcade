@@ -5,7 +5,7 @@
 // the server when it answered) and `answer_seconds`. The server alone decides whether an answer is in time (with
 // a 2 s grace). The page turns `seconds_left` into a local DEADLINE on the browser's monotonic clock the moment the
 // reply arrives, so the countdown never depends on the computer's wall clock, never restarts on a remount, a
-// 3D retry, a quality change or fullscreen, and does not drift while the tab is throttled. When the tab comes
+// 3D retry, a quality change or a resize, and does not drift while the tab is throttled. When the tab comes
 // back, the page re-reads the game (GET) and takes the server's figure again. The countdown can be up to half a
 // second off because the server rounds; the grace period covers that.
 //

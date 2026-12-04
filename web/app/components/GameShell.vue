@@ -1,18 +1,14 @@
 <script setup lang="ts">
-// The frame around every game: a slim toolbar (back, title, live status, Help, sound, settings, Reset camera, and
-// the round fullscreen control at the far right) above the 3D stage, which is where the game is played. There is
-// no gameplay panel: every action happens on things in the scene and in short contextual cards the page anchors
-// there. Dialogs passed in the default slot and the message banner stay inside this frame, so the WHOLE game,
-// HUD and speech bubbles included, goes fullscreen together.
+// The frame around every game: a slim toolbar (back, title, live status, Help, sound, settings, Reset camera)
+// above a large embedded 3D stage (about 82% of the viewport height), which is where the game is played. There is
+// no gameplay panel and no app fullscreen mode (Decision 122): every action happens on things in the scene and in
+// short contextual cards the page anchors there; dialogs passed in the default slot sit inside the stage.
 //
-// Entering fullscreen, resizing or retrying graphics only resizes or rebuilds the picture: the game, its pending
-// request and any countdown are untouched.
+// Resizing or retrying graphics only resizes or rebuilds the picture: the game, its pending request and any
+// countdown are untouched.
 const props = defineProps<{ game: 'mystery' | 'kitchen' | 'quiz', title: string, canReset?: boolean }>()
 const emit = defineEmits<{ reset: [] }>()
 const { prefs, reducedMotion, failure, retry } = useGraphics()
-const frame = ref<HTMLElement | null>(null)
-const toggle = ref<HTMLButtonElement | null>(null)
-const { active, preferred, message, enter, exit } = useFullscreen(frame, toggle)
 const stage = ref<HTMLElement | null>(null)
 const settings = ref<HTMLDetailsElement | null>(null)
 const { play } = useArcadeAudio()
@@ -25,13 +21,15 @@ const offline = computed(() => health.value?.games?.[props.game]?.available === 
 // explains; it never starts a game or a timed round.
 const INTRO: Record<typeof props.game, string[]> = {
   mystery: [
-    'Click a suspect to question them: type in the card above their head and press Enter. Their answer appears in a speech bubble.',
+    'Walk the detective with W A S D (relative to the camera). Walk up to someone or something and press E to use it.',
+    'Click (or press E near) a suspect to question them: type in the card and press Enter. Their answer appears in a speech bubble.',
     'Click a room to search it, the desk at the front to consult the case files, and the notebook on the desk to review what you found.',
     'When you are sure, click the evidence board on the back wall: pin a suspect and a weapon, then confirm the accusation.',
-    'Drag to look around, scroll or pinch to zoom. Tab reaches every person and object; Enter picks it.',
+    'Drag to look around, scroll or pinch to zoom, Reset camera to see the whole house. Tab reaches every person and object; Enter picks it.',
   ],
   kitchen: [
-    'Click the fridge to open it, then click food to drop it in the basket. Click an item in the basket to take it out.',
+    'Walk your chef with W A S D and press E at the fridge, the recipe card or a station (or just click them).',
+    'At the open fridge, click food to drop it in the basket (Tab and Enter work too). Click an item in the basket to take it out.',
     'Click the recipe card on the counter for your own ingredients, allergies and servings.',
     'Click the preparation counter to send the order: that is the only thing that cooks. The crew then works in front of you.',
   ],
@@ -60,12 +58,7 @@ function toggleSound() {
   prefs.value.sound = !prefs.value.sound
   if (prefs.value.sound) play('click')
 }
-// The fullscreen request runs synchronously inside this click handler (no await before it): browsers require that.
-function onFullscreen() {
-  if (active.value) exit()
-  else enter()
-}
-// Escape: close the settings menu or the guide. Fullscreen's own Escape is left to the browser.
+// Escape: close the settings menu or the guide.
 function onKey(event: KeyboardEvent) {
   if (event.key !== 'Escape' || event.defaultPrevented) return
   if (settings.value?.open) {
@@ -80,7 +73,7 @@ function onKey(event: KeyboardEvent) {
 </script>
 
 <template>
-  <div ref="frame" :class="['shell', `shell--${game}`, { 'is-fullscreen': active, 'reduce-motion': reducedMotion }]" @keydown="onKey">
+  <div :class="['shell', `shell--${game}`, { 'reduce-motion': reducedMotion }]" @keydown="onKey">
     <div class="shell-bar">
       <NuxtLink to="/" class="shell-back" aria-label="Back to the arcade">←</NuxtLink>
       <h1 class="shell-title">{{ title }}</h1>
@@ -117,20 +110,8 @@ function onKey(event: KeyboardEvent) {
           </div>
         </details>
         <button type="button" class="small" :disabled="!canReset" @click="emit('reset')">Reset camera</button>
-        <button ref="toggle" type="button" :class="['fs-button', { wanted: preferred && !active }]" :aria-pressed="active"
-                :aria-label="active ? 'Exit fullscreen' : 'Enter fullscreen'" :title="active ? 'Exit fullscreen (Esc)' : 'Fullscreen'"
-                @click="onFullscreen">
-          <svg v-if="!active" viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
-            <path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5" /></svg>
-          <svg v-else viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
-            <path d="M9 4v5H4M20 9h-5V4M15 20v-5h5M4 15h5v5" /></svg>
-        </button>
       </div>
     </div>
-    <p v-if="message" class="small shell-message" role="status">{{ message }}</p>
-    <p v-else-if="active" class="sr-only" role="status">Fullscreen. Press Esc or the exit button to return.</p>
-    <!-- The page's message banner lives outside this frame, so show it here too while fullscreen. -->
-    <NoticeBanner v-if="active" />
 
     <section ref="stage" class="shell-stage" tabindex="-1" :aria-label="`${title}: the game`">
       <slot v-if="!failure" name="stage" />

@@ -1,14 +1,13 @@
-// Graphics preferences: how much graphics work, motion, sound and fullscreen. Not sensitive; kept in localStorage.
+// Graphics preferences: how much graphics work, motion and sound. Not sensitive; kept in localStorage.
 // Pure functions here so they can be tested without a browser; useGraphics() wires them to the page.
 export type Quality = 'low' | 'medium' | 'high'
 export type Motion = 'auto' | 'reduce' | 'full'
 
-/** fullscreen is the player's saved wish, not the actual mode: a browser only allows fullscreen from a click. */
-export interface GraphicsPrefs { quality: Quality, motion: Motion, sound: boolean, volume: number, fullscreen: boolean }
+export interface GraphicsPrefs { quality: Quality, motion: Motion, sound: boolean, volume: number }
 
 export const GRAPHICS_KEY = 'arcade.graphics'
-// Every game is played in 3D (there is no Classic view since the redesign). Windowed by default.
-export const DEFAULT_PREFS: GraphicsPrefs = { quality: 'medium', motion: 'auto', sound: true, volume: 0.6, fullscreen: false }
+// Every game is played in 3D in a large embedded stage (no Classic view, no app fullscreen: Decision 122).
+export const DEFAULT_PREFS: GraphicsPrefs = { quality: 'medium', motion: 'auto', sound: true, volume: 0.6 }
 
 export interface QualityPreset { pixelRatio: number, maxPixels: number, antialias: boolean, shadows: boolean,
   shadowMapSize: number }
@@ -33,7 +32,6 @@ export function parsePrefs(raw: string | null | undefined): GraphicsPrefs {
     motion: pick(data.motion, ['auto', 'reduce', 'full'] as const, DEFAULT_PREFS.motion),
     sound: typeof data.sound === 'boolean' ? data.sound : DEFAULT_PREFS.sound,
     volume: typeof data.volume === 'number' && data.volume >= 0 && data.volume <= 1 ? data.volume : DEFAULT_PREFS.volume,
-    fullscreen: data.fullscreen === true,
   }
 }
 

@@ -10,12 +10,10 @@ describe('parsePrefs', () => {
   })
   test('valid values are kept and unknown ones replaced', () => {
     expect(parsePrefs(JSON.stringify({ view: 'classic', quality: 'ultra', motion: 'reduce', sound: true, extra: 1 })))
-      .toEqual({ quality: DEFAULT_PREFS.quality, motion: 'reduce', sound: true, volume: DEFAULT_PREFS.volume, fullscreen: false }) // old 'view' is dropped
+      .toEqual({ quality: DEFAULT_PREFS.quality, motion: 'reduce', sound: true, volume: DEFAULT_PREFS.volume }) // old 'view' is dropped
   })
-  test('windowed by default; fullscreen only when explicitly saved as true', () => {
-    expect(DEFAULT_PREFS.fullscreen).toBe(false)
-    expect(parsePrefs(JSON.stringify({ fullscreen: 'yes' })).fullscreen).toBe(false)
-    expect(parsePrefs(JSON.stringify({ fullscreen: true })).fullscreen).toBe(true)
+  test('an old saved fullscreen wish is dropped (the app has no fullscreen mode)', () => {
+    expect(parsePrefs(JSON.stringify({ fullscreen: true }))).not.toHaveProperty('fullscreen')
   })
   test('sound keeps a saved on/off choice, else the default; volume stays within 0..1', () => {
     expect(parsePrefs(JSON.stringify({ sound: false })).sound).toBe(false)

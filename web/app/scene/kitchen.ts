@@ -10,6 +10,8 @@ import * as THREE from 'three'
 import type { SceneEngine } from './engine'
 import type { SceneModule } from './types'
 import { PANTRY } from '../utils/pantry'
+import { Walker, solidsOf } from './walker'
+import { environment, surfaces, worldUV } from './textures'
 
 export interface KitchenFocus { items: string[], editable: boolean, hover?: string,
   /** The player opened the fridge (local look: the door swings open and the food can be picked). */
@@ -53,11 +55,23 @@ function build(engine: SceneEngine, state: any, focus: KitchenFocus) {
     mesh(new THREE.BoxGeometry(w, h, d), typeof color === 'number' ? mat(color) : color, x, y, z)
   const ball = (r: number, color: number, x = 0, y = 0, z = 0, segments = 14) =>
     mesh(new THREE.SphereGeometry(r, segments, Math.max(6, Math.round(segments * 0.7))), mat(color), x, y, z)
+  // Realism pass: tiled floor, glazed backsplash, marble worktop, brushed steel appliances under soft image-based
+  // light (procedural textures, scene/textures.ts).
+  const { surface } = surfaces(engine, engine.qualityLevel)
+  const tbox = (w: number, h: number, d: number, material: THREE.Material, x = 0, y = 0, z = 0, perUnit = 0.7) => {
+    const m = box(w, h, d, material, x, y, z)
+    worldUV(m.geometry, perUnit)
+    return m
+  }
+  const steel = surface('steel', 0xe2e6ea, 0.32, 0.75)
+  void environment(engine, 0.55)
+  const solids: THREE.Box3[] = [] // what the chef bumps into (collected before merging)
+
   const root = new THREE.Group()
   engine.scene.add(root)
 
   // ---- bright, even light: sky fill, a soft sun with shadows, and one warm glow that follows the active station --
-  engine.scene.add(new THREE.HemisphereLight(0xffffff, 0xffe2c4, 1.15))
+  engine.scene.add(new THREE.HemisphereLight(0xffffff, 0xffe2c4, 0.85))
   const sun = new THREE.DirectionalLight(0xfff4e0, 1.7)
   sun.position.set(3, 13, 8)
   sun.castShadow = shadows
@@ -71,17 +85,14 @@ function build(engine: SceneEngine, state: any, focus: KitchenFocus) {
   // ---- room: checker floor, two-tone wall, a long teal counter, cabinets, shelves, hood ----
   const room = new THREE.Group()
   root.add(room)
-  room.add(box(18, 0.3, 6.6, 0xfff1e0, 0, -0.15, -0.1))
-  for (let i = 0; i < 18; i += 1) {
-    for (let j = 0; j < 6; j += 1) if ((i + j) % 2) room.add(box(1, 0.01, 1, 0xf6c7b0, -8.5 + i, 0.006, -3.2 + j))
-  }
+  room.add(tbox(18, 0.3, 6.6, surface('tiles', 0xf7e6d6, 0.35), 0, -0.15, -0.1, 0.5)) // glazed floor tiles, 0.5 m
   room.add(box(18, 4.4, 0.3, 0xfff3dc, 0, 2.2, WALL_Z - 0.15))
-  room.add(box(18, 1.1, 0.05, 0x9fdccf, 0, 1.6, WALL_Z + 0.03)) // tiled backsplash band
+  room.add(tbox(18, 1.1, 0.05, surface('subway', 0xbfe8de, 0.25), 0, 1.6, WALL_Z + 0.03, 0.9)) // tiled backsplash band
   room.add(box(18, 0.08, 0.08, 0xffffff, 0, 2.17, WALL_Z + 0.06))
   // Counter: cabinets with doors and knobs, a white top with a rounded front edge.
   const counterW = 9.8
   room.add(box(counterW, 0.95, 1.5, 0x5fc2ae, 0, 0.475, COUNTER_Z))
-  room.add(box(counterW + 0.1, 0.1, 1.62, 0xfdf9f1, 0, TOP - 0.05, COUNTER_Z))
+  room.add(tbox(counterW + 0.1, 0.1, 1.62, surface('marble', 0xffffff, 0.3), 0, TOP - 0.05, COUNTER_Z, 0.5))
   const edge = mesh(new THREE.CylinderGeometry(0.05, 0.05, counterW + 0.1, 10), mat(0xfdf9f1), 0, TOP - 0.05, COUNTER_Z + 0.81)
   edge.rotation.z = Math.PI / 2
   room.add(edge)
@@ -106,10 +117,10 @@ function build(engine: SceneEngine, state: any, focus: KitchenFocus) {
         mesh(new THREE.CylinderGeometry(0.12, 0.12, 0.05, 12), mat(0x8a5a3a), STATION_X.prep - 0.8 + k * 0.4, y + 0.31, WALL_Z + 0.22))
     }
   }
-  const hood = mesh(new THREE.CylinderGeometry(0.45, 1.0, 0.7, 4, 1), mat(0xd9dee3, { metalness: 0.5, roughness: 0.35 }), STATION_X.stove, 3.05, WALL_Z + 0.55)
+  const hood = mesh(new THREE.CylinderGeometry(0.45, 1.0, 0.7, 4, 1), steel, STATION_X.stove, 3.05, WALL_Z + 0.55)
   hood.rotation.y = Math.PI / 4
   hood.scale.z = 0.6
-  room.add(hood, box(0.5, 1.0, 0.35, 0xd9dee3, STATION_X.stove, 3.9, WALL_Z + 0.2))
+  room.add(hood, tbox(0.5, 1.0, 0.35, steel, STATION_X.stove, 3.9, WALL_Z + 0.2))
   // A ticket rail over plating and a round clock in the middle of the wall.
   room.add(box(1.6, 0.05, 0.05, 0xd4a64a, STATION_X.plating, 2.45, WALL_Z + 0.06))
   for (let k = 0; k < 3; k += 1) room.add(box(0.28, 0.36, 0.02, 0xffffff, STATION_X.plating - 0.5 + k * 0.5, 2.27, WALL_Z + 0.08))
@@ -124,6 +135,7 @@ function build(engine: SceneEngine, state: any, focus: KitchenFocus) {
     plate.rotation.x = Math.PI / 2
     room.add(plate)
   }
+  solidsOf(room, solids)
   engine.mergeStatic(room)
 
   // ---- stations ----
@@ -182,21 +194,22 @@ function build(engine: SceneEngine, state: any, focus: KitchenFocus) {
 
   // Fridge with open door; the pantry items sit on its shelves.
   const fridge = new THREE.Group()
-  const shell = 0x9fdcec
-  fridge.add(box(1.9, 2.9, 0.1, shell, 0, 1.45, -0.65), box(0.1, 2.9, 1.4, shell, -0.9, 1.45, 0),
-    box(0.1, 2.9, 1.4, shell, 0.9, 1.45, 0), box(1.9, 0.12, 1.4, shell, 0, 2.9, 0), box(1.9, 0.2, 1.4, shell, 0, 0.1, 0),
+  const shell = steel
+  fridge.add(tbox(1.9, 2.9, 0.1, shell, 0, 1.45, -0.65), tbox(0.1, 2.9, 1.4, shell, -0.9, 1.45, 0),
+    tbox(0.1, 2.9, 1.4, shell, 0.9, 1.45, 0), tbox(1.9, 0.12, 1.4, shell, 0, 2.9, 0), tbox(1.9, 0.2, 1.4, shell, 0, 0.1, 0),
     box(1.7, 2.6, 0.04, 0xe9f7fb, 0, 1.45, -0.58))
   const shelfY = [0.55, 1.35, 2.15]
   for (const y of shelfY) fridge.add(box(1.6, 0.05, 1.1, 0xd4eef5, 0, y, 0.15))
   // The door hangs on a hinge at the front-left edge: closed it covers the shelves, open it swings out.
   const hinge = new THREE.Group()
   hinge.position.set(-0.95, 1.45, 0.74)
-  hinge.add(box(1.9, 2.8, 0.1, shell, 0.95, 0, 0), box(0.07, 0.9, 0.08, 0xffffff, 1.72, 0.2, 0.08),
+  hinge.add(tbox(1.9, 2.8, 0.1, shell, 0.95, 0, 0), box(0.07, 0.9, 0.08, mat(0x30343a, { metalness: 0.6, roughness: 0.3 }), 1.72, 0.2, 0.08),
     box(0.42, 0.3, 0.02, 0xffd166, 0.7, 0.75, 0.06), box(0.3, 0.36, 0.02, 0xff8a5c, 1.2, 0.55, 0.06),
     mesh(new THREE.CircleGeometry(0.06, 12), mat(0xff6f61), 0.75, 0.95, 0.075))
   fridge.add(hinge)
   fridge.position.set(STATION_X.fridge, 0, -2.1)
   root.add(fridge)
+  solidsOf(fridge, solids)
   engine.mergeStatic(fridge, [hinge])
   engine.mergeStatic(hinge)
   engine.makePickable(fridge, { kind: 'fridge', id: 'fridge', label: 'Fridge: open it and pick food' })
@@ -212,13 +225,13 @@ function build(engine: SceneEngine, state: any, focus: KitchenFocus) {
     const g = new THREE.Group()
     const add = (m: THREE.Mesh) => { g.add(m); return m }
     switch (name) {
-      case 'tomato': add(mesh(new THREE.SphereGeometry(0.17, 14, 10), mat(0xe8452e), 0, 0.17)); add(box(0.08, 0.04, 0.08, 0x3f8a3a, 0, 0.34)); break
+      case 'tomato': add(mesh(new THREE.SphereGeometry(0.17, 18, 14), mat(0xd8321e, { roughness: 0.28 }), 0, 0.17)); add(box(0.08, 0.04, 0.08, 0x3f8a3a, 0, 0.34)); break
       case 'egg': { const e = add(mesh(new THREE.SphereGeometry(0.12, 14, 10), mat(0xfbf1de), 0, 0.15)); e.scale.y = 1.3; break }
       case 'cheese': { const c = add(mesh(new THREE.CylinderGeometry(0.22, 0.22, 0.16, 3, 1, false, 0, Math.PI * 0.6), mat(0xffcf3f), 0, 0.08)); c.rotation.y = 0.4; break }
       case 'chicken': add(mesh(new THREE.SphereGeometry(0.15, 12, 8), mat(0xf0b48a), 0, 0.15)); { const b = add(mesh(new THREE.CylinderGeometry(0.035, 0.045, 0.22, 8), mat(0xf8ecdc), 0.16, 0.13)); b.rotation.z = 1.2 } break
       case 'garlic': add(mesh(new THREE.SphereGeometry(0.12, 10, 8), mat(0xf6efe0), 0, 0.12)); add(mesh(new THREE.ConeGeometry(0.04, 0.1, 6), mat(0xe2d6bd), 0, 0.27)); break
-      case 'lemon': { const l = add(mesh(new THREE.SphereGeometry(0.14, 14, 10), mat(0xffe03a), 0, 0.14)); l.scale.x = 1.35; break }
-      case 'onion': add(mesh(new THREE.SphereGeometry(0.15, 12, 10), mat(0xb0628a), 0, 0.15)); add(mesh(new THREE.ConeGeometry(0.05, 0.12, 6), mat(0xc0946a), 0, 0.33)); break
+      case 'lemon': { const l = add(mesh(new THREE.SphereGeometry(0.14, 16, 12), mat(0xf2d22a, { roughness: 0.45 }), 0, 0.14)); l.scale.x = 1.35; break }
+      case 'onion': add(mesh(new THREE.SphereGeometry(0.15, 16, 12), mat(0x9a4a72, { roughness: 0.4 }), 0, 0.15)); add(mesh(new THREE.ConeGeometry(0.05, 0.12, 6), mat(0xc0946a), 0, 0.33)); break
       case 'carrot': { const c = add(mesh(new THREE.ConeGeometry(0.08, 0.42, 8), mat(0xff8f2c), 0, 0.09)); c.rotation.z = Math.PI / 2; add(box(0.06, 0.08, 0.06, 0x4f9a3a, 0.24, 0.09)); break }
       case 'potato': { const p = add(mesh(new THREE.SphereGeometry(0.15, 10, 8), mat(0xc4935a), 0, 0.12)); p.scale.set(1.3, 0.8, 1); break }
       case 'mushroom': add(mesh(new THREE.CylinderGeometry(0.05, 0.06, 0.14, 8), mat(0xf5ead6), 0, 0.07)); add(mesh(new THREE.SphereGeometry(0.14, 12, 8, 0, Math.PI * 2, 0, Math.PI / 2), mat(0xa8714a), 0, 0.14)); break
@@ -363,8 +376,8 @@ function build(engine: SceneEngine, state: any, focus: KitchenFocus) {
 
   // Stove: cooktop, oven door in the counter front, pot, flame and steam.
   const stove = new THREE.Group()
-  stove.add(box(1.8, 0.06, 1.2, 0x30343a, 0, TOP + 0.03, 0), box(1.1, 0.62, 0.05, 0x30343a, 0, 0.55, 0.77),
-    box(0.8, 0.3, 0.02, 0x5c6670, 0, 0.6, 0.8), box(0.8, 0.05, 0.06, 0xd9dee3, 0, 0.8, 0.82))
+  stove.add(box(1.8, 0.06, 1.2, mat(0x1c1e22, { roughness: 0.15, metalness: 0.2 }), 0, TOP + 0.03, 0), tbox(1.1, 0.62, 0.05, steel, 0, 0.55, 0.77),
+    box(0.8, 0.3, 0.02, mat(0x1a1c20, { roughness: 0.1, metalness: 0.3 }), 0, 0.6, 0.8), box(0.8, 0.05, 0.06, steel, 0, 0.8, 0.82))
   for (const [bx, bz] of [[-0.45, -0.25], [0.45, -0.25], [-0.45, 0.3], [0.45, 0.3]] as const) {
     stove.add(mesh(new THREE.CylinderGeometry(0.2, 0.2, 0.03, 16), mat(0x1a1b1d), bx, TOP + 0.08, bz))
   }
@@ -372,7 +385,7 @@ function build(engine: SceneEngine, state: any, focus: KitchenFocus) {
   const flame = mesh(new THREE.CylinderGeometry(0.19, 0.19, 0.02, 16), mat(0xff7a2a, { emissive: 0xff5a1a, emissiveIntensity: 1.6 }), 0.45, TOP + 0.1, -0.25)
   flame.visible = false
   const pot = new THREE.Group()
-  pot.add(mesh(new THREE.CylinderGeometry(0.34, 0.3, 0.42, 20), mat(0xff6f61), 0, 0.21, 0),
+  pot.add(mesh(new THREE.CylinderGeometry(0.34, 0.3, 0.42, 24), steel, 0, 0.21, 0),
     mesh(new THREE.TorusGeometry(0.34, 0.03, 6, 24), mat(0xffffff), 0, 0.42, 0).rotateX(Math.PI / 2),
     mesh(new THREE.CylinderGeometry(0.3, 0.3, 0.02, 20), mat(0xffb347), 0, 0.38, 0))
   pot.position.set(0.45, TOP + 0.1, -0.25)
@@ -435,12 +448,56 @@ function build(engine: SceneEngine, state: any, focus: KitchenFocus) {
   judging.add(bell)
   judging.position.set(STATION_X.judging, 0, -1.1)
   root.add(judging)
+  solidsOf(judging, solids)
   engine.mergeStatic(judging, [bell])
   engine.mergeStatic(bell)
   const critic = chef({ coat: 0x8a6ad8, apron: 0xb9a4f0, skin: 0xc98e6a, hat: 'beret', accent: 0x2b2b3a, prop: 'pad' })
   critic.figure.position.set(0, 0, -1.0)
   judging.add(critic.figure)
   station('judging', judging)
+
+  // ---- the head chef: the player's own character (WASD) in a white double-breasted jacket and tall toque ----
+  // Human proportions (legs about half the height) with hip and shoulder pivots for the walk cycle.
+  const player = new THREE.Group()
+  const playerBody = new THREE.Group()
+  player.add(playerBody)
+  const jacket = mat(0xf8f6f0, { roughness: 0.75 })
+  const checks = surface('tiles', 0x3a3f4a, 0.85) // houndstooth-like checked trousers
+  const skinTone = 0xdcae8a
+  function limb(x: number, y: number, length: number, radius: number, material: THREE.Material, end: THREE.Mesh) {
+    const pivot = new THREE.Group()
+    pivot.position.set(x, y, 0)
+    const part = mesh(new THREE.CylinderGeometry(radius, radius * 0.85, length, 10), material, 0, -length / 2, 0)
+    end.position.y = -length - 0.03
+    pivot.add(part, end)
+    return pivot
+  }
+  const shoe = () => box(0.15, 0.08, 0.28, 0x1b1b1f, 0, 0, 0.05)
+  const legL = limb(-0.12, 0.78, 0.72, 0.09, checks, shoe())
+  const legR = limb(0.12, 0.78, 0.72, 0.09, checks, shoe())
+  const armL = limb(-0.34, 1.48, 0.6, 0.075, jacket, ball(0.07, skinTone, 0, 0, 0, 10))
+  const armR = limb(0.34, 1.48, 0.6, 0.075, jacket, ball(0.07, skinTone, 0, 0, 0, 10))
+  const torso = mesh(new THREE.CylinderGeometry(0.3, 0.26, 0.78, 16), jacket, 0, 1.18, 0)
+  playerBody.add(torso, box(0.6, 0.1, 0.3, 0xf8f6f0, 0, 1.53, 0),
+    ...[1.32, 1.18, 1.04].flatMap(y => [ball(0.028, 0x2b2b3a, -0.09, y, 0.27, 8), ball(0.028, 0x2b2b3a, 0.09, y, 0.26, 8)]),
+    box(0.62, 0.08, 0.36, 0x2b2b3a, 0, 0.8, 0), // belt line under the jacket
+    box(0.22, 0.07, 0.06, 0xe04a3a, 0, 1.55, 0.22), // neckerchief
+    mesh(new THREE.CylinderGeometry(0.07, 0.08, 0.12, 8), mat(skinTone), 0, 1.61, 0),
+    ball(0.2, skinTone, 0, 1.8, 0, 18), ball(0.026, 0x2b2b3a, -0.07, 1.83, 0.18, 6), ball(0.026, 0x2b2b3a, 0.07, 1.83, 0.18, 6),
+    mesh(new THREE.CylinderGeometry(0.2, 0.21, 0.08, 16), mat(0xffffff), 0, 1.96, 0),
+    mesh(new THREE.CylinderGeometry(0.24, 0.19, 0.34, 16), mat(0xffffff, { roughness: 0.9 }), 0, 2.16, 0))
+  playerBody.add(legL, legR, armL, armR)
+  root.add(player)
+  for (const part of [legL, legR, armL, armR]) engine.mergeStatic(part)
+  engine.mergeStatic(playerBody, [legL, legR, armL, armR])
+
+  // The walkable floor is in front of the counter (the crew works behind it); the fridge, the critic's table and
+  // the walls are solid.
+  const walker = new Walker(engine, { root: player, body: playerBody, legL, legR, armL, armR }, {
+    spawn: [-2.4, 1.0], facing: Math.PI, speed: 2.6, radius: 0.3,
+    bounds: { minX: -8.7, maxX: 8.7, minZ: -1.35, maxZ: 3.0 }, solids, reach: 1.25, eye: 1.2,
+    kinds: { fridge: 0, recipe: 0, station: 0.12 },
+  })
 
   // ---- reacting to the real job ----
   function activeStation(job: any): Station | '' {
@@ -553,11 +610,11 @@ function build(engine: SceneEngine, state: any, focus: KitchenFocus) {
       if (wanted && !engine.reducedMotion) engine.animate('kitchen-effects', effects)
       else engine.requestRender()
     }
-    if (now) engine.lookToward(new THREE.Vector3(STATION_X[now as Station], 1, COUNTER_Z), 0.25)
+    // (No automatic camera move toward the active station: the player's follow camera owns the view.)
   }
   update(state, focus)
 
-  return { update, dispose() { effectsOn = '' } }
+  return { update, walker, dispose() { effectsOn = '' } }
 }
 
 const scene: SceneModule<any, KitchenFocus> = {

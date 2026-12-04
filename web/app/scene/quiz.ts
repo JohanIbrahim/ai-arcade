@@ -11,6 +11,7 @@ import * as THREE from 'three'
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js'
 import type { SceneEngine } from './engine'
 import type { SceneModule } from './types'
+import { environment, surfaces, worldUV } from './textures'
 
 export interface QuizFocus { hover?: string, canAnswer: boolean, pendingChoice?: number | null,
   /** After a NEW reveal (keyed): the audience cheers or groans. */
@@ -102,8 +103,14 @@ function build(engine: SceneEngine, state: any, focus: QuizFocus) {
   const root = new THREE.Group()
   engine.scene.add(root)
 
+  // Realism pass (looks only; controls unchanged): soft studio reflections on the polished floor and gold trim.
+  const { surface } = surfaces(engine, engine.qualityLevel)
+  void environment(engine, 0.45)
+  const polished = surface('gloss', NAVY, 0.22, 0.35)
+  const stageTop = surface('gloss', 0x1a3a92, 0.18, 0.4)
+
   // ---- balanced studio light: cool sky fill, a frontal key, two matching gold spots ----
-  engine.scene.add(new THREE.HemisphereLight(0xc8d6ff, 0x0b1230, 0.85))
+  engine.scene.add(new THREE.HemisphereLight(0xc8d6ff, 0x0b1230, 0.7))
   const key = new THREE.DirectionalLight(0xfff3e0, 1.35)
   key.position.set(0, 10, 9)
   key.castShadow = shadows
@@ -119,8 +126,11 @@ function build(engine: SceneEngine, state: any, focus: QuizFocus) {
   // ---- stage shell: round blue floor with gold rings, back wall, light tower, host lectern ----
   const shell = new THREE.Group()
   root.add(shell)
-  shell.add(mesh(new THREE.CylinderGeometry(8.6, 8.9, 0.3, 64), solid(NAVY), 0, -0.15, 0))
-  shell.add(mesh(new THREE.CylinderGeometry(6.2, 6.3, 0.12, 64), solid(0x16307a), 0, 0.06, -0.6))
+  const floor = mesh(new THREE.CylinderGeometry(8.6, 8.9, 0.3, 64), polished, 0, -0.15, 0)
+  const stage = mesh(new THREE.CylinderGeometry(6.2, 6.3, 0.12, 64), stageTop, 0, 0.06, -0.6)
+  worldUV(floor.geometry, 0.5)
+  worldUV(stage.geometry, 0.5)
+  shell.add(floor, stage)
   for (const [r, y] of [[6.25, 0.13], [8.75, 0.01]] as const) {
     const ring = mesh(new THREE.TorusGeometry(r, 0.05, 6, 72), glowMat, 0, y, r > 7 ? 0 : -0.6)
     ring.rotation.x = Math.PI / 2

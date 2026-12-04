@@ -44,7 +44,7 @@ controller  --existing /api/... call-->  Nuxt server routes  -->  gateway  -->  
 
 The scene only shows public state and reports what the player picked; it never calls the API. Each game has one
 controller and one gate (one command at a time, no automatic resend; an uncertain reply is followed by a GET), kept
-outside the canvas, so a graphics failure, Retry 3D, a quality change or fullscreen never repeats or loses a
+outside the canvas, so a graphics failure, Retry 3D, a quality change or a resize never repeats or loses a
 command, and the quiz countdown comes only from the server's reply.
 
 ## One click, step by step

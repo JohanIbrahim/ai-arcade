@@ -57,12 +57,13 @@ const sceneHint = computed(() => {
     if (h.disabled) return `${name}: the order is ${cooking.value ? 'cooking' : 'finished'}`
     if (h.kind === 'pantry') return `${name}: click to ${items.value.includes(h.id) ? 'take it back' : 'put it in the basket'}`
     if (h.kind === 'tray') return `${h.id}: click to take it out of the basket`
-    if (h.kind === 'station' && h.id === 'prep' && !order.value) return items.value.length ? 'Preparation counter: click to cook!' : 'Preparation counter: put food in the basket first'
+    if (h.kind === 'station' && h.id === 'prep' && !order.value) return items.value.length ? 'Preparation counter: click or press E to cook!' : 'Preparation counter: put food in the basket first'
+    if (h.kind === 'fridge') return 'Fridge: click or press E to open it'
     return h.label
   }
   if (order.value) return cooking.value ? `The kitchen is ${stageName.value}` : `Finished: ${order.value.status}`
   if (fridgeOpen.value) return `Click food to put it in the basket (${items.value.length}/${MAX})`
-  return items.value.length ? `${items.value.length}/${MAX} in the basket · click the preparation counter to cook` : 'Click the fridge to choose food'
+  return items.value.length ? `${items.value.length}/${MAX} in the basket · press E at the preparation counter (or click it) to cook` : 'Walk to the fridge with WASD and press E (or click it) to choose food'
 })
 
 function say(text: string) {
@@ -104,7 +105,7 @@ function backToKitchen() {
   if (fridgeOpen.value) play('door')
   fridgeOpen.value = false
   card.value = ''
-  scene.value?.flyHome()
+  scene.value?.flyBack()
 }
 // The one thing that sends an order. The gate refuses a second press while the first is on its way.
 async function cook() {
@@ -113,7 +114,7 @@ async function cook() {
   if (!items.value.length) { say('Put some food in the basket first: click the fridge.'); return }
   fridgeOpen.value = false
   card.value = ''
-  scene.value?.flyHome()
+  scene.value?.flyBack()
   play('bell')
   await submit([...items.value], [...allergies.value], servings.value)
 }
@@ -122,7 +123,7 @@ function newOrder() {
   card.value = ''
   recipeDialog.value = false
   meter.phase = 'off'
-  scene.value?.flyHome()
+  scene.value?.flyBack()
 }
 
 // Picks only edit the local list, open things or (prep counter) send the one order.
@@ -141,6 +142,10 @@ function onPick(pick: { kind: string, id: string }) {
     if (finished.value && (pick.id === 'plating' || pick.id === 'judging')) { card.value = 'result'; return }
     play('click')
   }
+}
+// The chef walked off: a finished order's result card stays reachable at the plating station; other cards close.
+function onWalk() {
+  if (card.value === 'result') card.value = ''
 }
 function onKey(event: KeyboardEvent) {
   if (event.key !== 'Escape' || event.defaultPrevented) return
@@ -212,8 +217,8 @@ const STAGE_TEXT: Record<string, string> = { prep: 'Checking your ingredients', 
     <template #stage>
       <GameScene ref="scene" game="kitchen" :state="order" :focus="focus" :quality="prefs.quality"
                  :reduced-motion="reducedMotion" label="The kitchen: fridge, basket, recipe card, preparation counter, stove, plating and the critic's table"
-                 :hint="sceneReady ? sceneHint : ''" @hover="hovered = $event"
-                 @pick="onPick" @ready="sceneReady = true" @failed="onSceneFailed">
+                 :hint="sceneReady ? sceneHint : ''" :walk="!fridgeOpen && card !== 'recipe' && !recipeDialog" @hover="hovered = $event"
+                 @walk="onWalk" @pick="onPick" @ready="sceneReady = true" @failed="onSceneFailed">
         <template #overlay="{ at }">
           <!-- What the crew is doing now, above the active station. -->
           <span v-if="activeStation" class="scene-chip dots" :style="{ left: at('station', activeStation, 0.5).style.left, top: at('station', activeStation, 0.5).style.top }">

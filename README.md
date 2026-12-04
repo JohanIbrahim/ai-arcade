@@ -88,22 +88,25 @@ is one program on one computer; they reset when you close the app.
 
 ## Playing in 3D
 
-Every game is played on a large 3D stage, with the game's panel beside it (or as a sheet you pull up on a phone).
-The panel holds every action as an ordinary button or form, so the whole game also works by keyboard and touch.
+Every game is played inside a large embedded 3D stage (about 82% of the window height). There is no side panel and
+no app fullscreen mode (use the browser's own if you like): short cards open next to the thing you picked.
 
 | Control | What it does |
 |---|---|
-| Click or tap an object | Selects it (a suspect, a room, a fridge item, an answer pad). Only a button press or a pad tap sends a command |
+| **W A S D** (Mansion, kitchen) | Walk your character (the detective, the head chef) relative to the camera; the camera follows |
+| **E** (Mansion, kitchen) | Use the highlighted person or thing nearby, once per press (the bottom-right hint names it) |
+| Click or tap a person or object | The same as walking up and pressing E. Only a button in a card, the preparation counter or an answer pad sends a command |
+| **1-4** or **A-D** (quiz) | Answer the open question (unchanged; the quiz has no walking) |
 | Drag / scroll or pinch | Look around / zoom. **Reset camera** returns to the start view |
+| **Tab** then **Enter** | Reach and use every pickable thing without a mouse |
 | **Help** | The short "How to play" card (shown once on your first visit) |
-| **Settings** | Quality (Low, Medium, High: sharper picture and shadows cost more) and Motion (follow the system, reduced or full) |
-| **Fullscreen** / **Exit fullscreen** | Plays fullscreen; Esc also leaves. The choice is remembered but the browser asks for a click each visit |
-| **Hide panel** / **Show panel** | Gives the stage the full width |
+| Sound icon / **Settings** | Mute, volume, Quality (Low, Medium, High) and Motion (follow the system, reduced or full) |
 
+Walking pauses while you type in a card, in dialogs and in the fridge close-up, and stops when the window loses focus.
 If the graphics fail (old browser, no WebGL 2, the GPU was reset), the stage shows the reason and **Retry 3D**; the
-game, any running timer and your typed text are kept, and the panel still plays the whole game. There is no 2D
-version. The games have no sound. Everything the scenes need ships with the app (no downloads from the internet).
-Known limits: real browser fullscreen, phones and screen readers have not been tested on real devices.
+game, any running timer and your typed text are kept. There is no 2D version. Sounds and surface textures are made
+in the browser at runtime (no audio or image downloads). Known limits: phones and screen readers have not been
+tested on real devices; the characters are stylised low-poly figures, not scanned or rigged human models.
 
 ## Game rules and leaderboards
 

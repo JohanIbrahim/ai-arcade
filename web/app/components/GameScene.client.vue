@@ -9,8 +9,12 @@
 // - hotspots: every visible pickable also gets a focusable button at its place on screen, so keyboard and
 //   screen-reader players can do everything a mouse can (Tab to it, Enter to pick it);
 // - anchored overlays: the page's #overlay slot receives `at(kind, id)`, the on-screen point above that thing,
-//   clamped inside the stage, refreshed after every drawn frame (camera move, resize, fullscreen, animation);
-// - camera flights (flyTo a thing, flyHome) that the player can interrupt.
+//   clamped inside the stage, refreshed after every drawn frame (camera move, resize, animation);
+// - camera flights (flyTo a thing, flyHome) that the player can interrupt;
+// - walking (scenes with a `walker`): W/A/S/D move the character relative to the camera, E uses the highlighted
+//   thing nearby exactly like a click (once per press). Keys typed into a field are left to the field; movement
+//   pauses while the page says so (`walk` false: dialogs, close-ups) and stops on key release, blur or a hidden
+//   tab. Walking is local: it never sends a request.
 //
 // Failure handling: no WebGL 2, a renderer error, a lost context, or a scene that takes longer than
 // INIT_TIMEOUT_MS to start all emit 'failed'; the game shell then shows the reason and a Retry button.
@@ -19,10 +23,12 @@
 import type { PickData, SceneEngine, ScreenSpot } from '~/scene/engine'
 import type { SceneInstance, SceneModule } from '~/scene/types'
 import type { Quality } from '~/utils/graphics'
+import type { Direction } from '~/scene/walker'
 
 const props = defineProps<{ game: 'mystery' | 'kitchen' | 'quiz', state: any, focus?: any, quality: Quality,
-  reducedMotion: boolean, label: string, hint?: string }>()
-const emit = defineEmits<{ pick: [pick: PickData], hover: [pick: PickData | null], ready: [], failed: [reason: string] }>()
+  reducedMotion: boolean, label: string, hint?: string, walk?: boolean }>()
+const emit = defineEmits<{ pick: [pick: PickData], hover: [pick: PickData | null], ready: [], failed: [reason: string],
+  walk: [] }>()
 
 const INIT_TIMEOUT_MS = 10000
 const LOADERS: Record<string, () => Promise<{ default: SceneModule }>> = {
@@ -41,6 +47,11 @@ let instance: SceneInstance | null = null
 let alive = true
 let pendingTick = false
 const route = useRoute()
+const { play } = useArcadeAudio()
+const canWalk = ref(false)
+const near = shallowRef<PickData | null>(null)
+const notice = ref('')
+let noticeTimer: ReturnType<typeof setTimeout> | undefined
 
 function fail(reason: string) {
   if (!alive || status.value === 'failed') return
@@ -50,7 +61,9 @@ function fail(reason: string) {
 }
 
 function teardown() {
-  if ((window as any).__arcadeBench === engine) delete (window as any).__arcadeBench
+  if ((window as any).__arcadeBench === engine) { delete (window as any).__arcadeBench; delete (window as any).__arcadeWalker }
+  instance?.walker?.dispose()
+  canWalk.value = false
   try { instance?.dispose() } catch { /* ignore */ }
   instance = null
   engine?.dispose()
@@ -90,8 +103,21 @@ async function start() {
     })
     instance = scene.create(engine, props.state, props.focus)
     engine.trimShadowCasters()
+    const walker = instance.walker
+    if (walker) {
+      walker.onStep = () => play('step')
+      walker.onNear = (pick) => { near.value = pick; emit('hover', pick) }
+      walker.onStart = () => { saved = null; emit('walk') } // the follow camera takes over: nothing to fly back to
+      walker.setEnabled(props.walk !== false)
+      near.value = walker.near
+      canWalk.value = true
+    }
     // ?gfx=bench exposes only renderer measurements (no game data) for docs/3D_PERFORMANCE.md.
-    if (hook === 'bench') (window as any).__arcadeBench = engine
+    if (hook === 'bench') {
+      const bench = window as any
+      bench.__arcadeBench = engine
+      bench.__arcadeWalker = instance.walker ?? null // position/near only, for movement checks
+    }
     status.value = 'ready'
     emit('ready')
   } catch (error: any) {
@@ -101,15 +127,71 @@ async function start() {
   }
 }
 
-onMounted(start)
+// ---- walking: WASD + E (only for scenes with a walker) ----
+const KEYS: Record<string, Direction> = { KeyW: 'forward', KeyS: 'back', KeyA: 'left', KeyD: 'right' }
+let lastUse = 0
+function typing(target: EventTarget | null) {
+  const el = target as HTMLElement | null
+  return !!el?.closest?.('input, textarea, select, [contenteditable="true"], [contenteditable=""]')
+}
+function say(text: string) {
+  notice.value = text
+  clearTimeout(noticeTimer)
+  noticeTimer = setTimeout(() => { notice.value = '' }, 1800)
+}
+function interact() {
+  const walker = instance?.walker
+  if (!walker || props.walk === false) return
+  const now = performance.now()
+  if (now - lastUse < 350) return // rapid presses use a thing once
+  lastUse = now
+  const pick = walker.near
+  if (!pick) { say('Nothing to use here: walk up to someone or something'); play('nope'); return }
+  if (pick.disabled) { say('Not available right now'); play('nope'); return }
+  emit('pick', pick)
+}
+function onKeyDown(event: KeyboardEvent) {
+  const walker = instance?.walker
+  if (!walker || status.value !== 'ready' || event.ctrlKey || event.metaKey || event.altKey || typing(event.target)) return
+  const direction = KEYS[event.code]
+  if (direction) {
+    event.preventDefault()
+    if (props.walk === false) { if (!event.repeat) say('Close the card first, then walk on'); return }
+    walker.press(direction)
+  } else if (event.code === 'KeyE') {
+    event.preventDefault()
+    if (!event.repeat) interact()
+  }
+}
+function onKeyUp(event: KeyboardEvent) {
+  const direction = KEYS[event.code]
+  if (direction) instance?.walker?.release(direction) // always, even if the key went up inside a field
+}
+function stopWalking() { instance?.walker?.releaseAll() }
+function onVisibility() { if (document.hidden) stopWalking() }
+watch(() => props.walk, (on) => instance?.walker?.setEnabled(on !== false))
+
+onMounted(() => {
+  start()
+  window.addEventListener('keydown', onKeyDown)
+  window.addEventListener('keyup', onKeyUp)
+  window.addEventListener('blur', stopWalking)
+  document.addEventListener('visibilitychange', onVisibility)
+})
 onBeforeUnmount(() => {
   alive = false
+  window.removeEventListener('keydown', onKeyDown)
+  window.removeEventListener('keyup', onKeyUp)
+  window.removeEventListener('blur', stopWalking)
+  document.removeEventListener('visibilitychange', onVisibility)
+  clearTimeout(noticeTimer)
   teardown()
 })
 
 watch(() => [props.state, props.focus], () => {
   if (instance && engine && !engine.isDisposed) {
     instance.update(props.state, props.focus)
+    instance.walker?.forgetBoxes() // things may have appeared, moved or been locked
     engine.requestRender()
   }
 }, { deep: true })
@@ -135,12 +217,15 @@ function at(kind: string, id: string, lift = 0.15, place: 'auto' | 'above' | 'be
     style: { left: `${x}px`, top: `${y}px`, transform: below ? 'translate(-50%, 12px)' : 'translate(-50%, calc(-100% - 12px))' } }
 }
 
+// The view before a close-up (fridge, a suspect): "back" returns there, so a walking player keeps their place.
+let saved: { position: any, target: any } | null = null
+
 function pickSpot(spot: ScreenSpot) {
   if (!spot.pick.disabled) emit('pick', spot.pick)
 }
 
 defineExpose({
-  resetCamera: () => engine?.resetCamera(),
+  resetCamera: () => { saved = null; engine?.resetCamera() },
   /**
    * Fly close to a picked thing: `distance` in front of it (from the camera's side, or straight from the front),
    * `height` above the look-at point, which sits `drop` below the thing's top.
@@ -151,9 +236,17 @@ defineExpose({
     const target = point.clone()
     target.y = Math.max(0.6, point.y - (options.drop ?? 0.9))
     const away = options.front ? target.clone().set(0, 0, 1) : engine.camera.position.clone().sub(target).setY(0).normalize()
+    if (!saved) saved = { position: engine.camera.position.clone(), target: engine.controls.target.clone() }
     engine.flyTo(target.clone().add(away.multiplyScalar(distance)).setY(target.y + height), target)
   },
-  flyHome: () => engine?.flyHome(),
+  flyHome: () => { saved = null; engine?.flyHome() },
+  /** Leave a close-up: back to the view before it (where the player was walking), else the starting view. */
+  flyBack: () => {
+    if (!engine) return
+    if (saved) engine.flyBack(saved.position, saved.target)
+    else engine.flyHome()
+    saved = null
+  },
   at,
   /** For checks in the browser: frames drawn and resources tracked. */
   debug: () => engine ? { frames: engine.stats.frames, tracked: engine.tracker.size, pickables: engine.pickables.length } : null,
@@ -175,5 +268,14 @@ defineExpose({
     </div>
     <div v-if="status === 'loading'" class="scene-overlay"><span class="dots">Building the scene</span></div>
     <div v-else-if="hint" class="scene-hint" role="status"><span>{{ hint }}</span></div>
+    <!-- Walking controls and what E would use right now. -->
+    <div v-if="canWalk && status === 'ready'" class="walk-hint" aria-live="polite">
+      <span v-if="notice" class="walk-notice">{{ notice }}</span>
+      <span v-else-if="walk === false">Walking paused</span>
+      <template v-else>
+        <span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> Move</span>
+        <span :class="{ ready: near && !near.disabled }"><kbd>E</kbd> {{ near ? (near.disabled ? `${near.label} (not now)` : near.label) : 'Interact' }}</span>
+      </template>
+    </div>
   </div>
 </template>

@@ -20,7 +20,7 @@ These rules hold for every 3D stage (Prompts 17-26). They add to CLAUDE.md; they
    modules in client code, assets, scene data, data attributes, mesh or material names, or bundles.
 8. **Always playable when graphics fail:** every pickable thing also has a focusable hotspot button (keyboard,
    screen reader, touch), and text entry, dialogs and confirmations are HTML cards anchored in the scene. There is
-   no gameplay panel (Decision 121). There is no Classic view or 2D fallback (removed by the
+   no gameplay panel (Decision 121). Walking (WASD, E) is an extra way in, never the only one (Decision 122). There is no Classic view or 2D fallback (removed by the
    redesign, Decision 119): when 3D is unsupported, fails, stalls or loses its context, the game shell shows a
    helpful message and a Retry button in place of the stage, keeps the game, its pending request and any
    deadline as they are, and Retry rebuilds only the picture.

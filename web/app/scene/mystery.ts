@@ -8,6 +8,8 @@
 import * as THREE from 'three'
 import type { SceneEngine } from './engine'
 import type { SceneModule } from './types'
+import { Walker, solidsOf } from './walker'
+import { environment, surfaces, worldUV, type Pattern } from './textures'
 
 /** Local selection from the page. hover is 'kind:id' of the object under the mouse (from the engine). */
 export interface MysteryFocus { suspect?: string, room?: string, desk?: boolean, pending?: string, hover?: string,
@@ -81,6 +83,20 @@ function build(engine: SceneEngine, state: any, focus: MysteryFocus) {
     return mesh
   }
 
+  // Realism pass: textured, physically based surfaces (procedural textures, scene/textures.ts) under soft
+  // image-based light, so varnished wood, brass and glass catch the lamplight.
+  const { surface } = surfaces(engine, engine.qualityLevel)
+  const tex = (pattern: Pattern, color: number, roughness: number, metalness = 0) => surface(pattern, color, roughness, metalness)
+  /** A box whose texture keeps its real size (perUnit repeats per world unit) however long the box is. */
+  const tbox = (w: number, h: number, d: number, material: THREE.Material, x = 0, y = 0, z = 0, perUnit = 0.7) => {
+    const mesh = box(w, h, d, material, x, y, z)
+    worldUV(mesh.geometry, perUnit)
+    return mesh
+  }
+  const brass = mat(TRIM, { roughness: 0.32, metalness: 0.75 })
+  void environment(engine, 0.35)
+  const solids: THREE.Box3[] = [] // what the detective bumps into (collected before merging)
+
   const root = new THREE.Group()
   engine.scene.add(root)
   engine.scene.fog = new THREE.Fog(0x140c10, 22, 40)
@@ -102,17 +118,17 @@ function build(engine: SceneEngine, state: any, focus: MysteryFocus) {
   // ---- the house shell: plinth with a brass edge, parquet hall, tall back wall with windows and a balcony ----
   const shell = new THREE.Group()
   root.add(shell)
-  shell.add(box(16.2, 0.4, 12.2, 0x24170f, 0, -0.2, 0), box(16.3, 0.06, 12.3, TRIM, 0, -0.02, 0))
-  shell.add(box(3.4, 0.05, 10, 0x6a4428, 0, 0.03, 0.2))
-  const rugBorder = box(3.0, 0.03, 9.4, 0xb8893a, 0, 0.06, 0.2)
-  const hallRug = box(2.7, 0.04, 9.1, 0x7a2430, 0, 0.07, 0.2)
+  shell.add(tbox(16.2, 0.4, 12.2, tex('stone', 0x8c8072, 0.85), 0, -0.2, 0, 0.45), box(16.3, 0.06, 12.3, brass, 0, -0.02, 0))
+  shell.add(tbox(3.4, 0.05, 10, tex('parquet', 0x9a6a40, 0.5), 0, 0.03, 0.2, 0.9))
+  const rugBorder = tbox(3.0, 0.03, 9.4, tex('fabric', 0xc49a48, 0.95), 0, 0.06, 0.2, 1.2)
+  const hallRug = tbox(2.7, 0.04, 9.1, tex('fabric', 0x8a2a36, 0.95), 0, 0.07, 0.2, 1.4)
   rugBorder.castShadow = false
   hallRug.castShadow = false
   shell.add(rugBorder, hallRug)
   const BACK_H = 3.5
-  shell.add(box(16.2, BACK_H, 0.25, 0x4a2c2c, 0, BACK_H / 2, -5.15),           // wallpaper
-    box(16.2, 0.9, 0.3, PANEL, 0, 0.45, -5.12), box(16.2, 0.06, 0.34, TRIM, 0, 0.92, -5.1),
-    box(16.2, 0.12, 0.34, TRIM, 0, BACK_H, -5.1))
+  shell.add(tbox(16.2, BACK_H, 0.25, tex('wallpaper', 0x6e4040, 0.9), 0, BACK_H / 2, -5.15, 0.6), // wallpaper
+    tbox(16.2, 0.9, 0.3, tex('panel', 0x6a4430, 0.55), 0, 0.45, -5.12, 1.0), box(16.2, 0.06, 0.34, brass, 0, 0.92, -5.1),
+    box(16.2, 0.12, 0.34, brass, 0, BACK_H, -5.1))
   const pane = mat(MOONLIGHT, { emissive: MOONLIGHT, emissiveIntensity: 0.55, roughness: 0.3 })
   for (const wx of [-5.4, 0, 5.4]) {                                          // tall arched windows above the gallery
     shell.add(box(1.2, 1.0, 0.08, 0x2f1d12, wx, 2.95, -5.0), box(1.0, 0.85, 0.06, pane, wx, 2.95, -4.97),
@@ -160,18 +176,20 @@ function build(engine: SceneEngine, state: any, focus: MysteryFocus) {
     group.position.set(x, 0, z)
     root.add(group)
 
-    const floor = box(ROOM_W, 0.16, ROOM_D, FLOORS[theme], 0, 0.08, 0)
+    const floor = tbox(ROOM_W, 0.16, ROOM_D, theme === 'cellar' ? tex('stone', 0x9a9082, 0.9) : tex('planks', FLOORS[theme], 0.55), 0, 0.08, 0, 0.6)
     group.add(floor)
     // Cutaway walls: the far side and the outer side only, so the camera always sees in. Each wall is
     // wallpaper above dark wood wainscoting, with a chair rail and a crown moulding.
     const outer = x < 0 ? -1 : 1
     const top = WALL_H + 0.16
-    group.add(box(ROOM_W, WALL_H, 0.18, WALLS[theme], 0, WALL_H / 2 + 0.16, -ROOM_D / 2),
-      box(ROOM_W, 0.72, 0.22, PANEL, 0, 0.52, -ROOM_D / 2), box(ROOM_W, 0.05, 0.26, TRIM, 0, 0.9, -ROOM_D / 2),
-      box(ROOM_W + 0.1, 0.09, 0.28, TRIM, 0, top, -ROOM_D / 2))
-    group.add(box(0.18, WALL_H, ROOM_D, WALLS[theme], outer * ROOM_W / 2, WALL_H / 2 + 0.16, 0),
-      box(0.22, 0.72, ROOM_D, PANEL, outer * ROOM_W / 2, 0.52, 0), box(0.26, 0.05, ROOM_D, TRIM, outer * ROOM_W / 2, 0.9, 0),
-      box(0.28, 0.09, ROOM_D + 0.1, TRIM, outer * ROOM_W / 2, top, 0))
+    const paper = theme === 'cellar' ? tex('stone', WALLS[theme], 0.92) : tex('wallpaper', WALLS[theme], 0.9)
+    const wainscot = tex('panel', 0x6a4430, 0.55)
+    group.add(tbox(ROOM_W, WALL_H, 0.18, paper, 0, WALL_H / 2 + 0.16, -ROOM_D / 2, 0.6),
+      tbox(ROOM_W, 0.72, 0.22, wainscot, 0, 0.52, -ROOM_D / 2, 1.0), box(ROOM_W, 0.05, 0.26, brass, 0, 0.9, -ROOM_D / 2),
+      box(ROOM_W + 0.1, 0.09, 0.28, brass, 0, top, -ROOM_D / 2))
+    group.add(tbox(0.18, WALL_H, ROOM_D, paper, outer * ROOM_W / 2, WALL_H / 2 + 0.16, 0, 0.6),
+      tbox(0.22, 0.72, ROOM_D, wainscot, outer * ROOM_W / 2, 0.52, 0, 1.0), box(0.26, 0.05, ROOM_D, brass, outer * ROOM_W / 2, 0.9, 0),
+      box(0.28, 0.09, ROOM_D + 0.1, brass, outer * ROOM_W / 2, top, 0))
     // A moonlit window in the outer wall.
     const wx = outer * (ROOM_W / 2 - 0.1)
     group.add(box(0.06, 0.82, 1.1, 0x2f1d12, wx, 1.32, 0.55), box(0.05, 0.7, 0.95, pane, wx - outer * 0.02, 1.32, 0.55),
@@ -212,13 +230,14 @@ function build(engine: SceneEngine, state: any, focus: MysteryFocus) {
     engine.makePickable(floor, { kind: 'room', id: room.id, label: `Room: ${room.name}` })
     // A revealed clue marker selects its room, like the floor: the notebook shows what was found there.
     engine.makePickable(marker, { kind: 'room', id: room.id, label: `Clue found in the ${room.name}` })
+    solidsOf(group, solids)
     engine.mergeStatic(group, [floor, ring, marker])
     roomBits.set(room.id, { floor, ring, marker, lamp })
   })
 
   function furnish(group: THREE.Group, theme: Theme, outer: number) {
-    const wood = 0x6b4a2f
-    const dark = 0x3e2a1d
+    const wood = tex('planks', 0x8a5c38, 0.45)
+    const dark = tex('planks', 0x5a3a26, 0.5)
     // A framed painting on every back wall: decoration only, the same in every room.
     group.add(box(1.0, 0.7, 0.04, 0x8a6a35, -outer * 1.4, 1.25, -ROOM_D / 2 + 0.12),
       box(0.86, 0.56, 0.05, 0x2f3f5a, -outer * 1.4, 1.25, -ROOM_D / 2 + 0.14))
@@ -229,14 +248,14 @@ function build(engine: SceneEngine, state: any, focus: MysteryFocus) {
       const embers = new THREE.PointLight(0xff7a3a, 2.5, 2.5, 2)
       embers.position.set(outer * 1.9, 0.5, -ROOM_D / 2 + 0.7)
       group.add(embers)
-      group.add(box(1.7, 0.1, 0.8, wood, outer * 0.6, 0.85, -0.9))               // writing desk
-      group.add(box(1.5, 0.7, 0.6, dark, outer * 0.6, 0.5, -0.9))
+      group.add(tbox(1.7, 0.1, 0.8, wood, outer * 0.6, 0.85, -0.9, 1.5))               // writing desk
+      group.add(tbox(1.5, 0.7, 0.6, dark, outer * 0.6, 0.5, -0.9, 1.5))
       group.add(box(0.6, 0.08, 0.6, 0x7a2e2e, outer * 0.6, 0.55, -0.1))          // chair seat
       group.add(box(0.6, 0.7, 0.1, 0x7a2e2e, outer * 0.6, 0.9, 0.18))
-      group.add(box(0.5, 1.4, 1.6, dark, outer * 2.35, 0.86, 0.2))               // cabinet
+      group.add(tbox(0.5, 1.4, 1.6, dark, outer * 2.35, 0.86, 0.2, 1.5))               // cabinet
       const globe = new THREE.Mesh(t(new THREE.SphereGeometry(0.26, 14, 10)), mat(0x3f6e8a))
       globe.position.set(-outer * 1.6, 1.05, -1.3)
-      group.add(globe, box(0.08, 0.8, 0.08, dark, -outer * 1.6, 0.55, -1.3))
+      group.add(globe, tbox(0.08, 0.8, 0.08, dark, -outer * 1.6, 0.55, -1.3, 1.5))
     } else if (theme === 'conservatory') {
       const glass = mat(0x9fd3d8, { transparent: true, opacity: 0.25, roughness: 0.1 })
       group.add(box(2.6, 1.3, 0.05, glass, 0, 1.2, -1.95))
@@ -254,12 +273,12 @@ function build(engine: SceneEngine, state: any, focus: MysteryFocus) {
       const spines = [0x7a2e2e, 0x2f4f7a, 0x3f6b46, 0xb08a3e, 0x5a3d6b]
       for (let s = 0; s < 3; s += 1) {
         const sx = -1.8 + s * 1.8
-        group.add(box(1.5, 1.6, 0.4, dark, sx, 0.96, -1.8))                       // tall shelves on the back wall
+        group.add(tbox(1.5, 1.6, 0.4, dark, sx, 0.96, -1.8, 1.5))                       // tall shelves on the back wall
         for (let row = 0; row < 3; row += 1) {
           group.add(box(1.3, 0.32, 0.28, spines[(s + row) % spines.length]!, sx, 0.45 + row * 0.48, -1.68))
         }
       }
-      group.add(box(1.4, 0.08, 0.8, wood, -outer * 0.4, 0.75, 0.6), box(1.2, 0.6, 0.6, dark, -outer * 0.4, 0.45, 0.6))
+      group.add(tbox(1.4, 0.08, 0.8, wood, -outer * 0.4, 0.75, 0.6, 1.5), tbox(1.2, 0.6, 0.6, dark, -outer * 0.4, 0.45, 0.6, 1.5))
       const ladder = box(0.5, 1.8, 0.06, 0x8a6a45, outer * 2.0, 1.05, -1.45)
       ladder.rotation.x = -0.25
       group.add(ladder)
@@ -270,12 +289,12 @@ function build(engine: SceneEngine, state: any, focus: MysteryFocus) {
         barrel.position.set(px === -1.35 ? -1.35 : px, px === -1.35 ? 1.0 : 0.52, pz)
         group.add(barrel)
       }
-      group.add(box(0.5, 1.6, 2.2, dark, outer * 2.3, 0.96, 0.1))                 // wine rack
+      group.add(tbox(0.5, 1.6, 2.2, dark, outer * 2.3, 0.96, 0.1, 1.5))                 // wine rack
       for (let r = 0; r < 4; r += 1) group.add(box(0.42, 0.06, 2.1, 0x2a1d14, outer * 2.25, 0.4 + r * 0.38, 0.1))
       group.add(box(0.9, 0.8, 0.9, 0x5d5a52, 1.0, 0.56, 1.0))                     // stone block
     } else {
       group.add(box(1.4, 0.5, 0.7, 0x6d4a8c, 0, 0.42, -1.2), box(1.4, 0.6, 0.15, 0x6d4a8c, 0, 0.75, -1.55))
-      group.add(box(0.9, 0.06, 0.9, wood, 0, 0.6, 0.4), box(0.1, 0.45, 0.1, dark, 0, 0.36, 0.4))
+      group.add(tbox(0.9, 0.06, 0.9, wood, 0, 0.6, 0.4, 1.5), tbox(0.1, 0.45, 0.1, dark, 0, 0.36, 0.4, 1.5))
     }
   }
 
@@ -290,6 +309,7 @@ function build(engine: SceneEngine, state: any, focus: MysteryFocus) {
     sconce.position.set(sx, 1.7, -4.9)
     shell.add(sconce)
   }
+  solidsOf(shell, solids)
   engine.mergeStatic(shell)
   const hallLight = new THREE.PointLight(lampColor, 5, 7, 1.6)
   hallLight.position.set(0, 2.6, -2.5)
@@ -393,7 +413,7 @@ function build(engine: SceneEngine, state: any, focus: MysteryFocus) {
 
   // ---- the case-file desk at the front of the hall ----
   const desk = new THREE.Group()
-  desk.add(box(2.0, 0.12, 0.95, 0x6b4a2f, 0, 0.82, 0), box(1.8, 0.76, 0.75, 0x4a3322, 0, 0.38, 0))
+  desk.add(tbox(2.0, 0.12, 0.95, tex('planks', 0x8a5c38, 0.35), 0, 0.82, 0, 1.2), tbox(1.8, 0.76, 0.75, tex('panel', 0x5a3a26, 0.5), 0, 0.38, 0, 1.2))
   const papers = [box(0.5, 0.05, 0.36, 0xece2c6, -0.45, 0.91, 0.05), box(0.45, 0.12, 0.34, 0xd8c9a0, 0.15, 0.94, -0.1),
     box(0.4, 0.04, 0.3, 0xf2ead6, 0.6, 0.9, 0.12)]
   papers[0]!.rotation.y = 0.2
@@ -408,6 +428,7 @@ function build(engine: SceneEngine, state: any, focus: MysteryFocus) {
   desk.add(deskRing)
   desk.position.set(0, 0, 4.6)
   root.add(desk)
+  solidsOf(desk, solids)
   engine.mergeStatic(desk, [deskRing])
   engine.makePickable(desk, { kind: 'files', id: 'desk', label: 'Case files desk: consult the files' })
 
@@ -446,12 +467,67 @@ function build(engine: SceneEngine, state: any, focus: MysteryFocus) {
   board.position.set(-1.25, 0, 4.05)
   board.rotation.y = 0.45
   root.add(board)
+  solidsOf(board, solids, 0.04)
   engine.mergeStatic(board)
   const boardRing = outline(1.3, 0.8)
   boardRing.position.set(-1.25, 0.05, 4.05)
   boardRing.rotation.y = 0.45
   root.add(boardRing)
   engine.makePickable(board, { kind: 'board', id: 'board', label: 'Evidence board: make your accusation' })
+
+  // ---- the detective: the player's own character (WASD), in a tweed Inverness coat and deerstalker ----
+  // Same proportions as the suspects, but with separate legs and arms that pivot at the hip and shoulder so the
+  // walk cycle swings them. Not pickable: E uses whatever is near.
+  const detective = new THREE.Group()
+  const detBody = new THREE.Group()
+  detective.add(detBody)
+  const tweed = tex('fabric', 0x8a6c4a, 0.9)
+  const trousers = mat(0x2e2a28)
+  const skin = 0xe8c4a2
+  function limb(x: number, y: number, length: number, top: number, bottom: number, material: THREE.Material, end: THREE.Mesh) {
+    const pivot = new THREE.Group()
+    pivot.position.set(x, y, 0)
+    const part = cyl(top, bottom, length, material, 10)
+    part.position.y = -length / 2
+    end.position.y = -length - 0.02
+    pivot.add(part, end)
+    return pivot
+  }
+  const legL = limb(-0.11, 0.72, 0.66, 0.085, 0.072, trousers, box(0.14, 0.08, 0.26, 0x16110f, 0, 0, 0.05))
+  const legR = limb(0.11, 0.72, 0.66, 0.085, 0.072, trousers, box(0.14, 0.08, 0.26, 0x16110f, 0, 0, 0.05))
+  const armL = limb(-0.31, 1.38, 0.58, 0.07, 0.065, tweed, sphere(0.065, skin))
+  const armR = limb(0.31, 1.38, 0.58, 0.07, 0.065, tweed, sphere(0.065, skin))
+  for (const leg of [legL, legR]) (leg.children[1] as THREE.Mesh).position.z = 0.05
+  const lens = new THREE.Mesh(t(new THREE.TorusGeometry(0.07, 0.014, 6, 16)), brass)
+  lens.position.set(0, -0.68, 0.07)
+  armR.add(lens)
+  const coat = cyl(0.25, 0.36, 0.9, tweed, 16)
+  coat.position.y = 1.02
+  const cape = cyl(0.3, 0.43, 0.34, tweed, 16)
+  cape.position.y = 1.24
+  detBody.add(coat, cape, at(box(0.15, 0.36, 0.05, 0xefe8da), 0, 1.24, 0.26), at(box(0.2, 0.08, 0.05, 0x7a2a22), 0, 1.4, 0.26),
+    at(cyl(0.065, 0.075, 0.12, skin, 8), 0, 1.49), sphere(0.19, skin, 0, 1.66, 0, 18, 14),
+    sphere(0.026, 0x1a1414, -0.065, 1.69, 0.17, 6, 4), sphere(0.026, 0x1a1414, 0.065, 1.69, 0.17, 6, 4),
+    at(box(0.12, 0.025, 0.03, 0x5a3a26), 0, 1.6, 0.18))
+  const cap = new THREE.Mesh(t(new THREE.SphereGeometry(0.205, 16, 8, 0, Math.PI * 2, 0, Math.PI / 2)), tweed)
+  cap.position.y = 1.72
+  detBody.add(cap, at(box(0.2, 0.025, 0.14, tweed), 0, 1.74, 0.22, 0.2), at(box(0.2, 0.025, 0.12, tweed), 0, 1.74, -0.22, -0.2))
+  detBody.add(legL, legR, armL, armR)
+  root.add(detective)
+  for (const part of [legL, legR, armL, armR]) engine.mergeStatic(part)
+  engine.mergeStatic(detBody, [legL, legR, armL, armR])
+  // A soft lantern glow travels with the detective, so the hall stays readable around them.
+  const lantern = new THREE.PointLight(0xffc98a, 2.2, 3.5, 1.8)
+  lantern.position.set(0, 1.9, 0.4)
+  detective.add(lantern)
+
+  // People are round obstacles; everything else comes from the built furniture and walls.
+  const circles = [...figures.values()].map(bits => ({ x: bits.group.position.x, z: bits.group.position.z, r: 0.33 }))
+  const walker = new Walker(engine, { root: detective, body: detBody, legL, legR, armL, armR }, {
+    spawn: [0.95, 3.4], facing: Math.PI, speed: 2.7, radius: 0.28,
+    bounds: { minX: -7.3, maxX: 7.3, minZ: -5.0, maxZ: 6.0 }, solids, circles, reach: 1.15, eye: 1.0,
+    kinds: { suspect: 0, notebook: 0, files: 0.05, board: 0, room: 0.6 },
+  })
 
   // ---- reactions: talking while a reply streams; cheers or dismay after a NEW verdict ----
   let talkingId = ''
@@ -585,7 +661,7 @@ function build(engine: SceneEngine, state: any, focus: MysteryFocus) {
   }
   update(state, focus)
 
-  return { update, dispose() { engine.scene.fog = null } }
+  return { update, walker, dispose() { engine.scene.fog = null } }
 }
 
 const scene: SceneModule<any, MysteryFocus> = {

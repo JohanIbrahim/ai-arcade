@@ -208,6 +208,12 @@ export class SceneEngine {
     })
   }
 
+  /** Fly back to a view saved before a close-up (the walking view), with the normal zoom limit restored. */
+  flyBack(position: THREE.Vector3, target: THREE.Vector3, duration = 0.6) {
+    this.flyTo(position, target, duration)
+    this.controls.minDistance = Math.min(this.homeMinDistance, position.distanceTo(target))
+  }
+
   /** Fly back to the starting view (the same safety rules as flyTo). */
   flyHome(duration = 0.6) {
     const goal = this.controls.position0.clone()
@@ -250,7 +256,7 @@ export class SceneEngine {
     return out
   }
 
-  private visibleInScene(object: THREE.Object3D) {
+  visibleInScene(object: THREE.Object3D) {
     for (let o: THREE.Object3D | null = object; o; o = o.parent) if (!o.visible) return false
     return true
   }
@@ -308,6 +314,22 @@ export class SceneEngine {
     }
     this.animations.set(key, step)
     this.requestRender()
+  }
+
+  /**
+   * Run step(dt) every frame until it returns false, EVEN with reduced motion. Only for things the player drives
+   * frame by frame (walking): animate() would run them once with a huge dt, which is why walking could never work
+   * on top of it. dt is the scheduler's (at most 0.1 s; a returning tab restarts at 1/60 s).
+   */
+  loop(key: string, step: (dt: number) => boolean) {
+    if (this.disposed) return
+    this.animations.set(key, step)
+    this.requestRender()
+  }
+
+  /** Stop a camera flight where it is (the player started walking): the follow camera takes over from here. */
+  cancelFlight() {
+    this.animations.delete('camera')
   }
 
   /** Stop one running animation (its object keeps the pose it reached). */
@@ -408,6 +430,9 @@ export class SceneEngine {
   }
 
   get isDisposed() { return this.disposed }
+
+  /** The current quality level (scenes size their textures by it). */
+  get qualityLevel() { return this.quality }
 
   /**
    * Shadow budget: flat things (floors, rugs, papers) and small props add a draw call each to the shadow pass but

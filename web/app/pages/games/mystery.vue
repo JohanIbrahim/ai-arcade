@@ -70,15 +70,16 @@ const focus = computed(() => ({
 const sceneHint = computed(() => {
   const h = hovered.value
   if (h) {
-    const name = h.label.replace(/:.*$/, '')
+    // "Suspect: Margaret Hale" -> "Margaret Hale"; "Room: Study" -> "Study"; other labels up to their colon.
+    const name = h.kind === 'suspect' || h.kind === 'room' ? h.label.replace(/^[^:]*:\s*/, '') : h.label.replace(/:.*$/, '')
     if (h.disabled) return `${name}: ${finished.value ? 'the case is closed' : 'answer "Are you sure?" first'}`
-    if (h.kind === 'suspect') return `${name}: click to question`
-    if (h.kind === 'room') return roomOf(h.id)?.searched ? `${name}: already searched` : `${name}: click to search`
+    if (h.kind === 'suspect') return `${name}: click or press E to question`
+    if (h.kind === 'room') return roomOf(h.id)?.searched ? `${name}: already searched` : `${name}: click or press E to search`
     return h.label
   }
   if (finished.value) return 'The case is closed.'
   if (confirming.value) return 'Answer: are you sure?'
-  return 'Click a suspect, a room, the desk, the notebook or the evidence board'
+  return 'Walk with WASD and press E near someone, or click a suspect, room, desk, notebook or the board'
 })
 
 // ---- choosing things in the scene (never sends anything by itself) ----
@@ -101,9 +102,14 @@ function onPick(target: { kind: string, id: string }) {
     nextTick(() => filesBox.value?.focus({ preventScroll: true }))
   }
 }
+// The detective walked off: a card about something left behind closes (a streaming reply keeps its bubble). The
+// follow camera has already taken over, so no camera flight here.
+function onWalk() {
+  if (selected.value.kind && !busy.value) selected.value = { kind: '', id: '' }
+}
 function closeCard() {
   selected.value = { kind: '', id: '' }
-  scene.value?.flyHome()
+  scene.value?.flyBack()
 }
 function openDialog(which: 'notebook' | 'board' | 'verdict') {
   selected.value = { kind: '', id: '' }
@@ -246,8 +252,8 @@ const kind = (who: string) => who === 'detective' ? 'detective' : (who === 'narr
     <template #stage>
       <GameScene v-if="game" ref="scene" game="mystery" :state="game" :focus="focus" :quality="prefs.quality"
                  :reduced-motion="reducedMotion" label="Ravensworth Manor: suspects, rooms, the case-file desk, the notebook and the evidence board"
-                 :hint="sceneReady ? sceneHint : ''" @hover="hovered = $event"
-                 @pick="onPick" @ready="sceneReady = true" @failed="onSceneFailed">
+                 :hint="sceneReady ? sceneHint : ''" :walk="!dialog && !confirming" @hover="hovered = $event"
+                 @walk="onWalk" @pick="onPick" @ready="sceneReady = true" @failed="onSceneFailed">
         <template #overlay="{ at }">
           <!-- The reply, streaming in above the speaker's head. -->
           <div v-if="streamingFor && (streaming || pending === 'ask')" class="scene-bubble" :class="{ thinking: !streaming }"
@@ -311,7 +317,7 @@ const kind = (who: string) => who === 'detective' ? 'detective' : (who === 'narr
         <button class="primary" :disabled="busy" @click="newCase">Try again</button></div></div>
     </template>
 
-    <!-- In-stage dialogs (inside the fullscreen frame). -->
+    <!-- In-stage dialogs. -->
     <div v-if="game && dialog === 'notebook'" class="scene-dialog" role="dialog" aria-modal="true" aria-labelledby="nb-title">
       <button type="button" class="close small" @click="closeDialog">Close</button>
       <h2 id="nb-title">Notebook: {{ game.title }}</h2>

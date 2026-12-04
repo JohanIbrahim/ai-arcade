@@ -7,7 +7,7 @@
 // Rules: a sound is a reaction to a NEW event the page saw happen live (see utils/fx.ts); it never decides
 // anything and never triggers a request. If the browser refuses to play, the game simply stays silent.
 export type Cue = 'click' | 'whoosh' | 'pop' | 'ding' | 'bell' | 'sizzle' | 'cheer' | 'groan' | 'gunshot' | 'fanfare'
-  | 'tick' | 'buzz' | 'drumroll' | 'door'
+  | 'tick' | 'buzz' | 'drumroll' | 'door' | 'step' | 'nope'
 
 let context: AudioContext | null = null
 let master: GainNode | null = null
@@ -84,6 +84,10 @@ const CUES: Record<Cue, (ctx: AudioContext, out: AudioNode, t: number) => void> 
   door: (c, o, t) => { tone(c, o, 140, t, 0.25, 'triangle', 0.2, 90); hiss(c, o, t, 0.3, 'lowpass', 600, 0.12, 0.05) },
   ding: (c, o, t) => { tone(c, o, 1320, t, 0.6, 'sine', 0.25); tone(c, o, 1980, t, 0.4, 'sine', 0.08) },
   bell: (c, o, t) => { for (const [f, l] of [[880, 0.25], [1760, 0.1], [2640, 0.05]] as const) tone(c, o, f, t, 1.2, 'sine', l) },
+  // A soft footstep: a short, low, slightly varied thud (quiet on purpose; it repeats while walking).
+  step: (c, o, t) => hiss(c, o, t, 0.07, 'lowpass', 380 + Math.random() * 160, 0.07, 0.004, 0.9),
+  // "Not now": a gentle low double blip for a blocked interaction.
+  nope: (c, o, t) => { tone(c, o, 300, t, 0.07, 'triangle', 0.1); tone(c, o, 240, t + 0.09, 0.09, 'triangle', 0.1) },
   tick: (c, o, t) => tone(c, o, 1800, t, 0.03, 'square', 0.06),
   buzz: (c, o, t) => tone(c, o, 140, t, 0.45, 'sawtooth', 0.15, 110),
   sizzle: (c, o, t) => hiss(c, o, t, 1.2, 'highpass', 4000, 0.08, 0.2),

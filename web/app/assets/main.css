@@ -202,13 +202,6 @@ details.help ul { padding-left: 1.1rem; margin: .6rem 0 0; }
 .shell-tools { display: flex; gap: .4rem; align-items: center; flex-wrap: wrap; }
 .icon-button { display: inline-grid; place-items: center; padding: .3rem .55rem; }
 .icon-button[aria-pressed="false"] { color: var(--muted); }
-/* The fullscreen control: a dark circle with a white four-corner icon, at the far right of the toolbar. */
-.fs-button { display: inline-grid; place-items: center; width: 44px; height: 44px; padding: 0; border-radius: 50%;
-  background: #0c0d12; color: #fff; border: 1px solid rgba(255, 255, 255, .22); box-shadow: 0 4px 14px rgba(0, 0, 0, .45);
-  transition: transform .15s var(--ease), border-color .15s var(--ease), background .15s var(--ease); }
-.fs-button:hover { background: #1a1c25; border-color: #fff; transform: scale(1.06); }
-.fs-button:focus-visible { outline: 3px solid var(--game); outline-offset: 2px; }
-.fs-button.wanted { border-color: var(--game); }
 .shell-settings { position: relative; }
 .shell-settings > summary { list-style: none; }
 .shell-settings > summary::-webkit-details-marker { display: none; }
@@ -298,12 +291,7 @@ details.help ul { padding-left: 1.1rem; margin: .6rem 0 0; }
   button, .button, select, input, summary.button { min-height: 44px; }
   button.small, .button.small { min-height: 40px; }
   .shell-back { width: 44px; height: 44px; }
-  .fs-button { width: 48px; height: 48px; }
 }
-/* Fullscreen: the whole shell fills the screen; the stage takes everything below the bar. */
-.shell.is-fullscreen, .shell:fullscreen { background: var(--bg); padding: .4rem .8rem .8rem; overflow: hidden;
-  --stage-h: calc(100dvh - var(--bar-h) - 1.6rem); }
-.shell:fullscreen::backdrop { background: var(--bg); }
 @media (max-width: 900px) {
   .playing header.top .inner { padding: .3rem .6rem; gap: .5rem; }
   .playing header.top .badge, .playing header.top .small .muted { display: none; }
@@ -325,3 +313,14 @@ details.help ul { padding-left: 1.1rem; margin: .6rem 0 0; }
   *, *::before, *::after { transition: none !important; animation: none !important; scroll-behavior: auto !important; }
 }
 .reduce-motion *, .reduce-motion *::before, .reduce-motion *::after { transition: none !important; animation: none !important; }
+
+/* Walking: controls and the thing E would use, bottom-right of the stage. */
+.walk-hint { position: absolute; z-index: 4; right: .6rem; bottom: .6rem; display: flex; flex-direction: column; align-items: flex-end;
+  gap: .3rem; pointer-events: none; max-width: min(46%, 26rem); }
+.walk-hint > span { background: rgba(15, 17, 23, .82); border: 1px solid var(--line); border-radius: 8px; padding: .25rem .6rem;
+  font-size: .85rem; text-align: right; }
+.walk-hint > span.ready { border-color: var(--game); }
+.walk-hint .walk-notice { border-color: #e0a84a; }
+.walk-hint kbd { display: inline-block; min-width: 1.35em; margin-right: .15em; padding: 0 .3em; border-radius: 4px; font: 700 .75rem/1.4 inherit;
+  text-align: center; background: #2a2d3a; border: 1px solid #4a4e60; color: #fff; }
+@media (max-width: 640px) { .walk-hint { display: none; } }
