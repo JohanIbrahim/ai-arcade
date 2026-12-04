@@ -1,0 +1,286 @@
+# The whole arcade with one command: docker compose up --build
+# Works on a fresh clone with no .env: secrets-init generates the secrets (Decision 15) and the
+# practice model is the default (LLM_PROVIDER=fake). A .env next to this file may override the
+# model and mail settings listed below; nothing else is read from it.
+#
+# Open https://arcade.localhost (Caddy, HTTPS) or http://localhost:3100 (the web app itself).
+# Every published port is bound to 127.0.0.1 only; Postgres and Redis are not published at all. No privileged containers, no host networking,
+# no Docker socket, no host folders except the read-only Caddyfile from this repository.
+name: ai-arcade
+
+x-hardening: &hardening
+  restart: unless-stopped
+  security_opt:
+    - no-new-privileges:true
+  cap_drop:
+    - ALL
+
+x-python-build: &python-build
+  context: .
+  dockerfile: Dockerfile
+
+x-model-env: &model-env
+  LLM_PROVIDER: ${LLM_PROVIDER:-fake}
+  LLM_MODEL: ${LLM_MODEL:-fake}
+  LLM_API_KEY: ${LLM_API_KEY:-}
+  LLM_BASE_URL: ${LLM_BASE_URL:-}
+  LLM_MAX_RETRIES: ${LLM_MAX_RETRIES:-2}
+  LLM_TIMEOUT_SECONDS: ${LLM_TIMEOUT_SECONDS:-30}
+  PRICE_INPUT_PER_M: ${PRICE_INPUT_PER_M:-0}
+  PRICE_OUTPUT_PER_M: ${PRICE_OUTPUT_PER_M:-0}
+  INTERNAL_SECRET: ${INTERNAL_SECRET:-}
+  GATEWAY_URL: http://gateway:8300
+  LOG_LEVEL: ${LOG_LEVEL:-INFO}
+  LOG_DIR: /data/logs
+  CALL_LOG_PATH: /data/calls.jsonl
+  TRACE_ENDPOINT: ${TRACE_ENDPOINT:-}
+  ARCADE_MODE: developer
+  FAKE_LEAKY: "0"
+  SECRETS_WANTED: INTERNAL_SECRET
+
+x-python-health: &python-health
+  interval: 10s
+  timeout: 5s
+  retries: 12
+  start_period: 20s
+
+services:
+  secrets-init:
+    <<: *hardening
+    build:
+      <<: *python-build
+      args:
+        SERVICE: gateway
+    image: ai-arcade-gateway
+    restart: "no"
+    command: ["make-secrets"]
+    volumes:
+      - secrets:/secrets
+    networks: [arcade]
+
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    environment:
+      POSTGRES_USER: arcade
+      POSTGRES_DB: arcade
+      POSTGRES_PASSWORD_FILE: /secrets/postgres_password
+    volumes:
+      - secrets:/secrets:ro
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U arcade -d arcade"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    depends_on:
+      secrets-init:
+        condition: service_completed_successfully
+    networks: [arcade]
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    command: ["redis-server", "--save", "", "--appendonly", "no"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    networks: [arcade]
+
+  mailpit:
+    image: axllent/mailpit:v1.29
+    <<: *hardening
+    ports:
+      - "127.0.0.1:1025:1025"
+      - "127.0.0.1:8025:8025"
+    networks: [arcade]
+
+  gateway:
+    <<: *hardening
+    build:
+      <<: *python-build
+      args:
+        SERVICE: gateway
+    image: ai-arcade-gateway
+    environment:
+      <<: *model-env
+      PORT: "8300"
+      SERVICE_NAME: gateway
+      SECRETS_WANTED: JWT_SECRET INTERNAL_SECRET POSTGRES_PASSWORD
+      ARCADE_USES_POSTGRES: "1"
+      JWT_SECRET: ${JWT_SECRET:-}
+      REDIS_URL: redis://redis:6379/0
+      RATE_LIMIT_BACKEND: redis
+      COOKIE_SECURE: auto
+      # Only the web container may set X-Forwarded-For / X-Forwarded-Proto for the gateway.
+      TRUSTED_PROXIES: 172.31.240.20
+      SITE_URL: ${SITE_URL:-https://arcade.localhost}
+      SMTP_HOST: ${SMTP_HOST:-mailpit}
+      SMTP_PORT: ${SMTP_PORT:-1025}
+      SMTP_USER: ${SMTP_USER:-}
+      SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+      MAIL_FROM: ${MAIL_FROM:-arcade@arcade.localhost}
+      MYSTERY_URL: http://mystery:8301
+      KITCHEN_URL: http://kitchen:8302
+      QUIZ_URL: http://quiz:8303
+    volumes:
+      - secrets:/secrets:ro
+      - gateway_data:/data
+    ports:
+      - "127.0.0.1:8300:8300"
+    healthcheck:
+      <<: *python-health
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8300/health', timeout=4)"]
+    depends_on:
+      secrets-init:
+        condition: service_completed_successfully
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    networks: [arcade]
+
+  mystery:
+    <<: *hardening
+    build:
+      <<: *python-build
+      args:
+        SERVICE: mystery
+    image: ai-arcade-mystery
+    environment:
+      <<: *model-env
+      PORT: "8301"
+      SERVICE_NAME: mystery
+    volumes:
+      - secrets:/secrets:ro
+      - mystery_data:/data
+    ports:
+      - "127.0.0.1:8301:8301"
+    healthcheck:
+      <<: *python-health
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8301/health', timeout=4)"]
+    depends_on:
+      secrets-init:
+        condition: service_completed_successfully
+    networks: [arcade]
+
+  kitchen:
+    <<: *hardening
+    build:
+      <<: *python-build
+      args:
+        SERVICE: kitchen
+    image: ai-arcade-kitchen
+    environment:
+      <<: *model-env
+      PORT: "8302"
+      SERVICE_NAME: kitchen
+    volumes:
+      - secrets:/secrets:ro
+      - kitchen_data:/data
+    ports:
+      - "127.0.0.1:8302:8302"
+    healthcheck:
+      <<: *python-health
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8302/health', timeout=4)"]
+    depends_on:
+      secrets-init:
+        condition: service_completed_successfully
+    networks: [arcade]
+
+  quiz:
+    <<: *hardening
+    build:
+      <<: *python-build
+      args:
+        SERVICE: quiz
+    image: ai-arcade-quiz
+    environment:
+      <<: *model-env
+      PORT: "8303"
+      SERVICE_NAME: quiz
+    volumes:
+      - secrets:/secrets:ro
+      - quiz_data:/data
+    ports:
+      - "127.0.0.1:8303:8303"
+    healthcheck:
+      <<: *python-health
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8303/health', timeout=4)"]
+    depends_on:
+      secrets-init:
+        condition: service_completed_successfully
+    networks: [arcade]
+
+  web:
+    <<: *hardening
+    build:
+      context: ./web
+    image: ai-arcade-web
+    environment:
+      NUXT_GATEWAY_URL: http://gateway:8300
+      # Only Caddy may set X-Forwarded-For / X-Forwarded-Proto for the web server.
+      NUXT_TRUSTED_PROXIES: 172.31.240.10
+    ports:
+      - "127.0.0.1:3100:3100"
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3100/api/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 10s
+    depends_on:
+      gateway:
+        condition: service_healthy
+    networks:
+      arcade:
+        ipv4_address: 172.31.240.20
+
+  caddy:
+    image: caddy:2.11.9-alpine
+    restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    cap_add:
+      - NET_BIND_SERVICE
+    environment:
+      ARCADE_WEB_UPSTREAM: web:3100
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    ports:
+      - "127.0.0.1:${ARCADE_HTTP_PORT:-80}:80"
+      - "127.0.0.1:${ARCADE_HTTPS_PORT:-443}:443"
+    depends_on:
+      web:
+        condition: service_healthy
+    networks:
+      arcade:
+        ipv4_address: 172.31.240.10
+
+networks:
+  arcade:
+    ipam:
+      config:
+        # Fixed addresses for the two proxies (caddy .10, web .20); everything else is given .128 and up.
+        - subnet: 172.31.240.0/24
+          ip_range: 172.31.240.128/25
+
+volumes:
+  secrets:
+  pgdata:
+  gateway_data:
+  mystery_data:
+  kitchen_data:
+  quiz_data:
+  caddy_data:
+  caddy_config:

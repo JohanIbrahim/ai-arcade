@@ -1,0 +1,24 @@
+# HTTPS in front of the arcade (brief 4.4). Caddy 2.11.9 or newer; only reverse_proxy is used.
+# Native:  caddy run --config Caddyfile          (proxies to 127.0.0.1:3100)
+# Docker:  docker compose up                     (ARCADE_WEB_UPSTREAM=web:3100)
+# Plain HTTP on port 80 is redirected to HTTPS automatically for these names.
+{
+	# Certificates come from Caddy's own local CA; never ask a public CA.
+	local_certs
+	# No admin API listening inside the container.
+	admin off
+}
+
+arcade.localhost, localhost {
+	tls internal
+
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		X-Content-Type-Options "nosniff"
+		X-Frame-Options "DENY"
+		Referrer-Policy "no-referrer"
+		-Server
+	}
+
+	reverse_proxy {$ARCADE_WEB_UPSTREAM:127.0.0.1:3100}
+}

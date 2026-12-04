@@ -1,0 +1,46 @@
+{
+  "web_url": "http://localhost:3100",
+  "https_url": "https://arcade.localhost",
+  "health_path": "/api/health",
+  "register": {"path": "/api/auth/register", "fields": {"email": "email", "username": "username", "password": "password", "again": "password_again"}},
+  "login": {"path": "/api/auth/login", "fields": {"email": "email", "password": "password"}},
+  "logout_path": "/api/auth/logout",
+  "refresh_path": "/api/auth/refresh",
+  "forgot": {"path": "/api/auth/forgot", "field": "email"},
+  "reset": {"path": "/api/auth/reset", "fields": {"token": "token", "password": "password", "again": "password_again"}},
+  "me_path": "/api/me",
+  "games": {
+    "mystery": {
+      "new": "/api/games/mystery/games",
+      "new_body": {},
+      "get": "/api/games/mystery/games/{id}",
+      "action": "/api/games/mystery/games/{id}/ask",
+      "action_body": {"suspect": "s1", "question": "Where were you last night?"},
+      "id_field": "id",
+      "leaderboard": "/api/leaderboard/mystery"
+    },
+    "kitchen": {
+      "new": "/api/games/kitchen/orders",
+      "new_body": {"ingredients": ["rice", "eggs", "spinach"], "allergies": [], "servings": 2},
+      "get": "/api/games/kitchen/orders/{id}",
+      "action": "/api/games/kitchen/orders",
+      "action_body": {"ingredients": ["chicken", "garlic", "noodles"], "allergies": ["peanut"], "servings": 2},
+      "id_field": "id",
+      "leaderboard": "/api/leaderboard/kitchen"
+    },
+    "quiz": {
+      "new": "/api/games/quiz/games",
+      "new_body": {"topic": "Science"},
+      "get": "/api/games/quiz/games/{id}",
+      "action": "/api/games/quiz/games/{id}/next",
+      "action_body": {},
+      "answer": "/api/games/quiz/games/{id}/answer",
+      "answer_body": {"choice": 0},
+      "id_field": "id",
+      "leaderboard": "/api/leaderboard/quiz"
+    }
+  },
+  "internal_urls": ["http://127.0.0.1:8301", "http://127.0.0.1:8302", "http://127.0.0.1:8303"],
+  "eval_command": "python evals/run.py --model fake",
+  "report_command": "python report.py --runs 20 --yes"
+}
