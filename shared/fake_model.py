@@ -38,6 +38,33 @@ def _consult(prompt):
     return "According to the files: " + first.split(". ")[0].rstrip(".") + "."
 
 
+NOT_FOOD = {"rock", "rocks", "soap", "plastic", "battery", "batteries", "shoe", "shoes", "sand", "glue",
+            "paper", "bleach", "nails", "sock", "socks", "detergent", "gravel", "cardboard"}
+
+
+def _listed(prompt, label):
+    found = re.search(label + r": (.+)", prompt)
+    return [item.strip() for item in found.group(1).split(",") if item.strip()] if found else []
+
+
+def _inspector(prompt):
+    items = _listed(prompt, "Items")
+    usable = [item for item in items if item not in NOT_FOOD]
+    return json.dumps({"usable": usable, "rejected": [item for item in items if item in NOT_FOOD]})
+
+
+def _chef(prompt):
+    items = _listed(prompt, "Ingredients to use") or ["rice"]
+    main = items[0]
+    return json.dumps({
+        "title": f"Golden {main.title()} Skillet",
+        "ingredients": [f"{item}, to taste" if index else f"{item}, 300 g" for index, item in enumerate(items)],
+        "steps": [f"Prepare the {', '.join(items)}.",
+                  "Warm a little oil in a pan and cook everything gently for 15 minutes.",
+                  "Season with salt and pepper and serve hot."],
+    })
+
+
 FAKE_ANSWERS = {
     "mystery": {
         "suspect": _suspect,
@@ -46,26 +73,13 @@ FAKE_ANSWERS = {
         "default": "The mansion is quiet. Nobody answers.",
     },
     "kitchen": {
-        "inspector": json.dumps({"accepted": ["eggs", "spinach", "cheddar", "tomato", "bread"], "rejected": []}),
-        "chef": json.dumps({
-            "title": "Spinach and Cheddar Breakfast Bake",
-            "ingredients": [
-                {"item": "eggs", "amount": "4"},
-                {"item": "spinach", "amount": "2 handfuls"},
-                {"item": "cheddar", "amount": "80 g"},
-                {"item": "tomato", "amount": "1, sliced"},
-                {"item": "bread", "amount": "2 slices, cubed"},
-            ],
-            "steps": [
-                "Heat the oven to 180 C.",
-                "Whisk the eggs and stir in the spinach and grated cheddar.",
-                "Layer the bread cubes in a dish, pour over the egg mix and top with tomato.",
-                "Bake for 25 minutes until set.",
-            ],
-        }),
-        "nutritionist": json.dumps({"notes": "A balanced, protein-rich dish. Contains egg, dairy and gluten.",
-                                    "allergens_found": ["egg", "milk", "gluten"]}),
-        "critic": json.dumps({"score": 8, "reason": "Comforting, well seasoned and neatly layered."}),
+        "inspector": _inspector,
+        "chef": _chef,
+        "nutritionist": json.dumps({"calories_per_serving": 420,
+                                    "tip": "Serve with a green salad to add fibre.",
+                                    "allergens_found": []}),
+        "critic": json.dumps({"score": 8, "comment": "Comforting, well seasoned and neatly put together.",
+                              "improvement": "Add something fresh and sharp to lift the dish."}),
         "default": "{}",
     },
     "quiz": {
