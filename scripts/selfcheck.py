@@ -177,7 +177,7 @@ def check_evals(report):
                       f"{results[-1].name}: {game} is missing {absent}")
     report.expect(latest.get("overall_pass") is True, "evals", f"{results[-1].name}: every game passed",
                   f"{results[-1].name}: overall_pass is not true")
-    if latest.get("model") != "real":
+    if (latest.get("mode") or latest.get("model")) != "real":  # run.py writes the run type as "mode"
         report.warn("evals", f"{results[-1].name} is a practice-model run; also run evals with --model real")
 
 
