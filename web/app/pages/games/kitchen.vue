@@ -38,7 +38,7 @@ function stageClass(stage: string) {
 </script>
 
 <template>
-  <div>
+  <GameFrame>
     <div class="row spread">
       <NuxtLink to="/">← Back to games</NuxtLink>
       <NuxtLink to="/games/kitchen/leaderboard">Full leaderboard</NuxtLink>
@@ -130,5 +130,5 @@ function stageClass(stage: string) {
         <div class="card"><LeaderboardTable ref="board" game="kitchen" compact /></div>
       </aside>
     </div>
-  </div>
+  </GameFrame>
 </template>

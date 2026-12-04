@@ -20,7 +20,7 @@ function optionClass(index: number) {
 </script>
 
 <template>
-  <div>
+  <GameFrame>
     <div class="row spread">
       <NuxtLink to="/">← Back to games</NuxtLink>
       <NuxtLink to="/games/quiz/leaderboard">Full leaderboard</NuxtLink>
@@ -108,5 +108,5 @@ function optionClass(index: number) {
         <div class="card"><LeaderboardTable ref="board" game="quiz" compact /></div>
       </aside>
     </div>
-  </div>
+  </GameFrame>
 </template>

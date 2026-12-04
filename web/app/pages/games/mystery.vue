@@ -167,7 +167,7 @@ const kind = (who: string) => who === 'detective' ? 'detective' : (who === 'narr
 </script>
 
 <template>
-  <div>
+  <GameFrame>
     <div class="row spread">
       <NuxtLink to="/">← Back to games</NuxtLink>
       <NuxtLink to="/games/mystery/leaderboard">Full leaderboard</NuxtLink>
@@ -348,5 +348,5 @@ const kind = (who: string) => who === 'detective' ? 'detective' : (who === 'narr
         </div>
       </form>
     </div>
-  </div>
+  </GameFrame>
 </template>

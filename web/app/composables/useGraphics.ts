@@ -10,7 +10,9 @@ export function useGraphics() {
 
   if (import.meta.client && !loaded.value) {
     loaded.value = true
-    prefs.value = parsePrefs(localStorage.getItem(GRAPHICS_KEY))
+    let saved: string | null = null
+    try { saved = localStorage.getItem(GRAPHICS_KEY) } catch { /* storage blocked: use the defaults */ }
+    prefs.value = parsePrefs(saved)
     const query = window.matchMedia?.('(prefers-reduced-motion: reduce)')
     systemReduced.value = !!query?.matches
     query?.addEventListener?.('change', (event) => { systemReduced.value = event.matches })
