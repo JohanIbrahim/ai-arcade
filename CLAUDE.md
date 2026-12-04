@@ -35,7 +35,7 @@ quiz/ rules.py models.py llm.py quiz_agents/(__init__.py agent.py) engine.py mai
 web/ Nuxt 4: app/(pages layouts components composables middleware) server/(api middleware utils)
 evals/ cases/ graders.py run.py results/
 tests/ shared/ system/ attacks/ helpers/
-scripts/ setup.py start.py stop.py tidy_env.py ask_fake.py check_settings.py adk_web.py run_attacks.py scan_secrets.py selfcheck.py build_player.py
+scripts/ setup.py start.py stop.py tidy_env.py api_docs.py ask_fake.py check_settings.py adk_web.py run_attacks.py scan_secrets.py selfcheck.py build_player.py
 docker/ make_secrets.py entrypoint.sh
 docs/ spec/ NOTES/ attacks/ screenshots/ DECISIONS.md PLAN.md
 reference/ (git-ignored)

@@ -82,6 +82,14 @@ LangGraph, CrewAI and ADK pin different versions of the same packages (httpx, py
 tests from its own folder; one pytest across services would mix modules. The root `.venv` holds only what
 `report.py`, `evals/`, `scripts/` and `tests/` need (they start the services as separate processes).
 
+## API docs
+
+The services keep FastAPI's `/docs`, `/redoc` and `/openapi.json` off (the checker attacks open docs). For a
+read-only Swagger page, run `<service>/.venv/Scripts/python scripts/api_docs.py <service>` and open
+http://127.0.0.1:8390/docs (gateway; mystery 8391, kitchen 8392, quiz 8393). It imports the same app with the
+practice model, throw-away secrets and a temporary data folder, never reads `.env`, and has "Try it out" off.
+`--print` lists the endpoints instead.
+
 ## Tests, evals, attacks
 
 | What | Command (from the repo root) |

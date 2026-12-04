@@ -583,7 +583,7 @@ set "PYTHONPATH=%ROOT%\mystery;%ROOT%\shared;%ROOT%\harness"
 - **Health check** (browser or a second CMD window): http://127.0.0.1:8301/health. Expected:
   `{"status":"ok","game":"mystery","provider":"fake","model":"fake"}`.
 - **API docs:** turned off on purpose (`docs_url=None, redoc_url=None, openapi_url=None` in `shared/service.py`).
-  `/docs` returns 404 **[Executed]**. Do not turn them back on.
+  `/docs` returns 404 **[Executed]**. Do not turn them back on; use the read-only viewer in 4.9 instead.
 - **Stop:** click the window and press **Ctrl+C** once. Wait for `Finished server process`. The window stays open
   for the next start.
 - **Next:** window 2.
@@ -747,6 +747,28 @@ For both options:
 Press **Ctrl+C** in each window, in this order: web, gateway, quiz, kitchen, mystery. `scripts\stop.py` does
 **not** stop manual windows, because it only knows the process IDs that `start.py` recorded. Before you use the
 automatic start again, check that the ports are free (the `netstat` command in 4.1).
+
+### 4.9 Reading the FastAPI docs (Swagger) safely
+
+The running services keep `/docs`, `/redoc` and `/openapi.json` switched off. To read the docs, run the read-only
+viewer for one service in its own CMD window. It imports the same app, serves only the docs pages on a separate
+port, and never reads `.env` or touches your data **[Executed: gateway viewed in a browser; all four list their
+endpoints]**:
+
+```cmd
+cd /d "C:\Projects\11_ai_arcade"
+"C:\Projects\11_ai_arcade\gateway\.venv\Scripts\python.exe" scripts\api_docs.py gateway
+```
+
+- **Expected:** `Read-only docs for gateway: http://127.0.0.1:8390/docs  (ReDoc: /redoc)   Ctrl+C stops it.`
+  Open **http://127.0.0.1:8390/docs**.
+- The games use their own Python and port. Replace both `gateway` words in the command with the game:
+  `mystery` → http://127.0.0.1:8391/docs, `kitchen` → http://127.0.0.1:8392/docs, `quiz` →
+  http://127.0.0.1:8393/docs.
+- **Endpoint list in the window only:** add `--print` to the command.
+- **"Try it out" is off.** Real calls need the sign-in cookie (gateway) or the internal secret (games), so play and
+  test through http://localhost:3100.
+- **Stop:** **Ctrl+C** in that window.
 
 ---
 
@@ -928,6 +950,7 @@ With the zip instead: extract it to a normal folder such as `C:\AIArcade`, then 
 | Fridge Wars health | http://127.0.0.1:8302/health | 8302 | For diagnostics |
 | Quiz Showdown health | http://127.0.0.1:8303/health | 8303 | For diagnostics |
 | FastAPI `/docs`, `/redoc`, `/openapi.json` | on every service | | No: turned off on purpose (404) |
+| Read-only API docs (section 4.9) | http://127.0.0.1:8390/docs (gateway); 8391 mystery, 8392 kitchen, 8393 quiz | 8390-8393 | Yes, while `scripts\api_docs.py` runs |
 | HTTPS through Caddy (Docker or `--https`) | https://arcade.localhost | 443 | Optional |
 | Mailpit (Docker only; password-reset mails) | http://localhost:8025 | 8025 | Optional |
 
