@@ -3,6 +3,7 @@ import re
 import time
 
 from fastapi import Depends, FastAPI, Request
+from pydantic import BaseModel, Field
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
@@ -21,6 +22,13 @@ STATUS_CODES = {
     405: "not_allowed", 409: "conflict", 413: "too_large", 422: "invalid_input",
     429: "too_many_requests", 502: "bad_gateway", 503: "unavailable", 504: "timeout",
 }
+
+
+class FakeControls(BaseModel):
+    reset: bool = False
+    overrides: dict[str, str | None] | None = None
+    failures: dict[str, str | None] | None = None
+    clock_offset: float | None = Field(default=None, ge=-3600, le=3600)
 
 
 def new_request_id():
@@ -155,9 +163,10 @@ def add_request_context(app, count_tokens=False, trust_player_header=True):
         return response
 
 
-def make_app(game, purge=None):
+def make_app(game, purge=None, clock_hook=None):
     logs.set_service(game)
     app = FastAPI(title=f"AI Arcade {game}", docs_url=None, redoc_url=None, openapi_url=None)
+    app.state.clock_hook = clock_hook
     add_error_handlers(app)
 
     add_request_context(app, count_tokens=True)
@@ -182,6 +191,35 @@ def make_app(game, purge=None):
             return JSONResponse(error_body("Prompts are only shown with the practice model.", "not_found"),
                                 status_code=404)
         return {"prompts": [{"game": g, "step": s, "prompt": p} for g, s, p in fake_model.PROMPTS if g == game]}
+
+    @app.delete("/internal/prompts", dependencies=[Depends(internal_only)])
+    def clear_prompts():
+        if not is_fake():
+            return JSONResponse(error_body("Prompts are only kept with the practice model.", "not_found"),
+                                status_code=404)
+        fake_model.clear_prompts()
+        return {"cleared": True}
+
+    @app.post("/internal/fake", dependencies=[Depends(internal_only)])
+    def fake_controls(body: FakeControls):
+        """Practice-model controls for the eval harness: overrides, failures, clock. Refused with a real model."""
+        if not is_fake():
+            return JSONResponse(error_body("Only available with the practice model.", "not_found"),
+                                status_code=404)
+        if body.reset:
+            fake_model.clear_overrides()
+            fake_model.clear_failures()
+            if app.state.clock_hook:
+                app.state.clock_hook(0.0)
+        for step, value in (body.overrides or {}).items():
+            fake_model.set_override(game, step, value)
+        for step, kind in (body.failures or {}).items():
+            fake_model.set_failure(game, step, kind)
+        if body.clock_offset is not None:
+            if not app.state.clock_hook:
+                return JSONResponse(error_body("This game has no clock to move.", "not_found"), status_code=404)
+            app.state.clock_hook(float(body.clock_offset))
+        return {"ok": True}
 
     @app.delete("/internal/players/{player_id}", dependencies=[Depends(internal_only)])
     def delete_player(player_id: str):

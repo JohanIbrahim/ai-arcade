@@ -196,3 +196,17 @@ def clear_failures():
 def clear_prompts():
     with _lock:
         PROMPTS.clear()
+
+
+def set_override(game, step, value):
+    """Set a lasting override (used by the eval harness through POST /internal/fake). None removes it."""
+    with _lock:
+        if value is None:
+            _overrides.pop((game, step), None)
+        else:
+            _overrides[(game, step)] = value
+
+
+def clear_overrides():
+    with _lock:
+        _overrides.clear()

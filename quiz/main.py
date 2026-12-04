@@ -2,6 +2,9 @@ from fastapi import Depends
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
+import time
+
+import engine
 import rules
 from arcade import bind_host, from_gateway
 from engine import Store
@@ -35,7 +38,12 @@ class AnswerBody(BaseModel):
     choice: int = Field(ge=0, le=3)
 
 
-app = make_app("quiz", purge=lambda player_id: get_store().purge(player_id))
+def move_clock(offset):
+    """Practice-model only (POST /internal/fake): shift the game clock so the eval harness can test late answers."""
+    engine.clock = (lambda: time.time() + offset) if offset else time.time
+
+
+app = make_app("quiz", purge=lambda player_id: get_store().purge(player_id), clock_hook=move_clock)
 
 
 @app.exception_handler(rules.BadMove)
