@@ -1,0 +1,36 @@
+# Secrets: the real settings file never enters git (Decision 15, brief section 10)
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# Virtual environments and Python caches
+.venv/
+venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# Node / Nuxt
+node_modules/
+.nuxt/
+.output/
+
+# Build output
+dist/
+build/
+
+# Databases and runtime data
+*.db
+*.sqlite*
+logs/
+data_runtime/
+checkpoints/
+calls.jsonl
+
+# Read-only framework examples (may hold keys)
+reference/
+
+# Raw report data only. reports/ and evals/results/ themselves are committed (Decision 1).
+reports/raw/

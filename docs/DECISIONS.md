@@ -1,0 +1,27 @@
+# Decisions
+
+These override the handout (BACKEND_LOGIC_HANDOUT.pdf) and the brief (STUDENT_BRIEF.md) where they disagree or where a skeleton would fail as written. Each entry gives a one-line reason.
+
+1. **reports/ and evals/results/ are committed; only reports/raw/ is ignored.** Brief section 10 says ignore reports/, but section 10.1 says the grader reads committed report and eval files, so the graded files must be in git.
+2. **Rate limits follow the brief table** (login 5 failures / 15 min per IP+email, failures only, cleared on success; register 10/h per IP; forgot 3/h per IP+email; actions 30/min per player; new games 10/h per player; leaderboard 30/min per player), with hashed Redis keys. The handout's register limit (5/h) differs from the brief, the brief is what is marked, and hashing keeps emails and IPs out of Redis.
+3. **Daily spend caps per player: DAILY_MODEL_ACTIONS=300 and DAILY_MODEL_TOKENS=200000; either stops new model calls with 429 budget_exhausted.** The brief asks for a token or cost budget, the handout only counts actions; both together bound cost.
+4. **fake_model answers per game AND step, with overrides, failure injection and a FAKE_LEAKY mode.** One answer per game cannot serve multi-agent games, and tests need to force failures and simulate leaks.
+5. **recorder keeps the handout signature, adds run, request_id, player_id, ended, persists JSON lines to CALL_LOG_PATH, and every game exposes GET/DELETE /internal/calls.** report.py runs in another process, so an in-memory list alone cannot be read by it.
+6. **Result.user_id is ForeignKey(users.id, ondelete CASCADE) and SQLite runs PRAGMA foreign_keys=ON.** Without the key, deleting an account would leave the player on the boards (brief 4.3 Privacy).
+7. **hmac.compare_digest is called on bytes.** On str it raises TypeError for non-ASCII input, which would turn an attack into a 500.
+8. **JWT sub is a string; claims are sub, iat, exp, jti, role, ver.** PyJWT rejects a non-string sub, and ver carries token_version for revocation.
+9. **A RefreshToken table (token_hash, user_id, family_id, expires_at, used_at, revoked_at); reuse of a used token revokes the family and bumps token_version; sign-out denylists the access jti.** The handout requires rotation and theft detection but gives no table for it.
+10. **ALLOWED_PATHS entries carry the method; allowed(game, path, method='GET'); forward_stream() exists; client-sent x-internal-secret and x-player-id are always dropped.** A path alone would let GET and DELETE share permission, streaming needs its own forwarder, and client headers must never impersonate the gateway.
+11. **Nutrition output gets allergens_found, logged when model and code disagree; the code check decides.** The disagreement is useful evidence for the harness, but code owns allergies.
+12. **Games bind 127.0.0.1 outside Docker and 0.0.0.0 inside containers; compose publishes them only on 127.0.0.1, and web on 3100.** Containers cannot reach a loopback-bound service, but the host must still not expose games.
+13. **mystery/graph.py uses 'import case' and calls case.judge.** A node named judge would otherwise shadow the imported function.
+14. **Tests run per service folder.** llm.py, models.py, rules.py and main.py exist in several services and would collide in one pytest run.
+15. **docker compose up works with no .env: a secrets-init service generates JWT_SECRET, INTERNAL_SECRET and the Postgres password into a volume; LLM_PROVIDER defaults to fake.** The grader starts compose on a clean checkout with the practice model.
+16. **reports/summary.json has per-game objects under 'games' and identically as top-level keys, plus percentile_method; evals/results/<date>.json 'passed' is a count and 'game_pass' a boolean.** The brief's shape is ambiguous, so both readings are satisfied (ask the instructor).
+17. **Games push finished results to POST {GATEWAY_URL}/internal/results (internal secret, idempotent by game_ref, unreachable from the browser); a failed push is retried on the next GET of that game.** The handout says the gateway records results when a game reports the end but gives no channel; the page must never post a score.
+18. **The reset link puts the token in the URL fragment (/reset#token=...).** Brief 4.4 forbids tokens in URLs that reach logs; a fragment is never sent to a server.
+19. **Validation errors never echo input; one error shape {message, code, retry_after optional} everywhere.** FastAPI's default 422 repeats submitted values, including passwords.
+20. **Cookie Secure flag is on whenever the request came over HTTPS (COOKIE_SECURE=auto, trusted x-forwarded-proto).** Plain http://localhost development would otherwise lose the cookie, while HTTPS always gets Secure.
+21. **Mystery secrecy tests use a canary string in solution.json, a prompt-invariance test, and a rule that only case.judge reads solution.json.** The killer is also a public suspect, so "the name never appears" is not a usable test.
+22. **Kitchen: when redos run out, serve the best attempt if it scored at least MIN_SERVE_SCORE (5), else refuse; chef and nutritionist are one crew run (step 'cook').** The handout asks us to choose and write it down; one crew run matches the brief's flow.
+23. **Do not copy reference bugs** (twenty_questions llm.py `options = openai_settings` missing call; graph.py `line('host':answer)`; `state.get('used,0')`; `add_conditional_edges('reveal', END)`). They would crash or misbehave.
