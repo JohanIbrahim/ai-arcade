@@ -168,14 +168,15 @@ From `reports/summary.json` (20 games per game with a real model, made by `pytho
 
 | Number | Midnight Mansion | Fridge Wars | Quiz Showdown |
 |---|---|---|---|
-| Model | [STUDENT TO FILL: model from summary.json] | [STUDENT TO FILL] | [STUDENT TO FILL] |
-| Average cost per game (USD) | [STUDENT TO FILL: cost_game_avg] | [STUDENT TO FILL] | [STUDENT TO FILL] |
-| Most expensive game (USD) | [STUDENT TO FILL: cost_game_max] | [STUDENT TO FILL] | [STUDENT TO FILL] |
-| Model calls per game | [STUDENT TO FILL: calls_avg] | [STUDENT TO FILL] | [STUDENT TO FILL] |
-| Latency per whole game, average (s) | [STUDENT TO FILL: latency_game_avg] | [STUDENT TO FILL] | [STUDENT TO FILL] |
+| Model | gpt-6-luna (openai) | gpt-6-luna | gpt-6-luna |
+| Average cost per game (USD) | $0.0004 | $0.0005 | $0.0016 |
+| Most expensive game (USD) | $0.0004 | $0.0005 | $0.0017 |
+| Model calls per game | 5 | 3 | 30 |
+| Latency per whole game, average (s) | 8.7 | 12.2 | 23.4 |
+| Error rate | 0% | 0% | 0% |
 
-Estimated cost per 100 games: [STUDENT TO FILL from the report]. Per 1,000 games: [STUDENT TO FILL].
-The full report is `reports/cost_report_<date>.md`.
+Estimated cost per 100 games: **$0.0821**. Per 1,000 games: **$0.8213** (prices: $0.1 input and $0.5 output per million tokens; run on 2026-12-04).
+The full report is `reports/cost_report_2026-12-04.md`.
 
 ### Why these frameworks
 
