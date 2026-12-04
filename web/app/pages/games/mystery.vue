@@ -24,6 +24,8 @@ const pick = reactive({ suspect: '', weapon: '' })
 const board = ref<{ load: () => void } | null>(null)
 const chat = ref<HTMLElement | null>(null)
 const opening = ref(true)
+const hovered = ref<{ kind: string, id: string, label: string, disabled?: boolean } | null>(null)
+const following = ref(true) // the transcript follows new lines unless the player scrolled up to read
 
 // Resume the saved case; create one only when there is none. Mounting or remounting the 3D view never does.
 onMounted(async () => {
@@ -42,7 +44,21 @@ const suspectName = (id: string) => game.value?.suspects.find((s: any) => s.id =
 const roomOf = (id: string) => game.value?.rooms.find((r: any) => r.id === id)
 const selectedRoom = computed(() => roomOf(room.value))
 const focus = computed(() => ({ suspect: room.value || desk.value ? '' : suspect.value, room: room.value, desk: desk.value,
-  pending: pending.value === 'search' ? searchingRoom.value : '' }))
+  pending: pending.value === 'search' ? searchingRoom.value : '',
+  hover: hovered.value ? `${hovered.value.kind}:${hovered.value.id}` : '' }))
+const selectionName = computed(() => selectedRoom.value?.name ?? (desk.value ? 'Case files desk' : suspectName(suspect.value)))
+// The label inside the 3D view: what the mouse is over and what a click would do, else the current selection.
+const sceneHint = computed(() => {
+  const h = hovered.value
+  if (h) {
+    if (h.disabled) return `${h.label.replace(/^\w+: /, '')}: ${finished.value ? 'the case is closed' : 'answer the confirmation first'}`
+    const what = h.kind === 'room' ? (roomOf(h.id)?.searched ? 'select (already searched)' : 'select, then Search')
+      : h.kind === 'files' ? 'open the case files' : 'question this suspect'
+    return `${h.label.replace(/^\w+: /, '')}: click to ${what}`
+  }
+  return `Selected: ${selectionName.value}`
+})
+const weaponName = (id: string) => game.value?.weapons.find((w: any) => w.id === id)?.name ?? id
 const searchedCount = computed(() => game.value?.rooms.filter((r: any) => r.searched).length ?? 0)
 const pendingLabel = computed(() => ({ ask: 'Waiting for an answer', search: 'Searching the room',
   files: 'Reading the case files', accuse: 'Making the accusation', confirm: 'Settling the accusation',
@@ -50,8 +66,16 @@ const pendingLabel = computed(() => ({ ask: 'Waiting for an answer', search: 'Se
 
 watch(() => [game.value?.history?.length, streaming.value], async () => {
   await nextTick()
-  if (chat.value) chat.value.scrollTop = chat.value.scrollHeight
+  if (chat.value && following.value) chat.value.scrollTop = chat.value.scrollHeight
 })
+function onChatScroll() {
+  const el = chat.value
+  if (el) following.value = el.scrollHeight - el.scrollTop - el.clientHeight < 40
+}
+function jumpToLatest() {
+  following.value = true
+  if (chat.value) chat.value.scrollTop = chat.value.scrollHeight
+}
 // When the case ends, show the verdict, move focus to it and refresh the leaderboard (the server's points).
 watch(finished, async (now) => {
   if (!now) return
@@ -177,6 +201,7 @@ const kind = (who: string) => who === 'detective' ? 'detective' : (who === 'narr
         <div v-if="show3d" class="stack">
           <GameScene ref="scene" game="mystery" :state="game" :focus="focus" :quality="prefs.quality"
                      :reduced-motion="reducedMotion" label="Ravensworth Manor: rooms, suspects and the case-file desk"
+                     :hint="sceneReady ? sceneHint : ''" @hover="hovered = $event"
                      @pick="onPick" @ready="sceneReady = true" @failed="onSceneFailed" />
           <div class="scene-objects" role="group" aria-label="In the scene">
             <span class="small muted">In the scene:</span>
@@ -187,6 +212,8 @@ const kind = (who: string) => who === 'detective' ? 'detective' : (who === 'narr
             <button type="button" :class="{ chosen: desk }" :aria-pressed="desk" @click="onPick({ kind: 'files', id: 'desk' })">Case files desk</button>
           </div>
           <div class="card selection" aria-live="polite">
+            <p v-if="finished" class="small muted" style="margin:0 0 .4rem">The case is closed: the scene is for looking only.</p>
+            <p v-else-if="confirming" class="small muted" style="margin:0 0 .4rem">Answer “Are you sure?” first.</p>
             <template v-if="selectedRoom">
               <strong>{{ selectedRoom.name }}</strong>
               <span v-if="selectedRoom.searched" class="small muted"> · already searched: its clues are in your notebook.</span>
@@ -227,7 +254,7 @@ const kind = (who: string) => who === 'detective' ? 'detective' : (who === 'narr
 
         <div class="card">
           <h3>Interrogation</h3>
-          <div ref="chat" class="chat" aria-live="polite">
+          <div ref="chat" class="chat" aria-live="polite" tabindex="0" aria-label="Transcript" @scroll="onChatScroll">
             <p v-if="!game.history.length" class="muted">Pick a suspect and ask your first question.</p>
             <div v-for="(line, index) in game.history" :key="index" :class="['bubble', kind(line.who)]">
               <span class="who">{{ line.who }}</span>{{ line.text }}
@@ -235,6 +262,7 @@ const kind = (who: string) => who === 'detective' ? 'detective' : (who === 'narr
             <div v-if="streaming" class="bubble suspect"><span class="who">{{ suspectName(streamingFor) }}</span>{{ streaming }}</div>
             <div v-else-if="pending === 'ask'" class="bubble narrator dots">Thinking</div>
           </div>
+          <button v-if="!following" type="button" class="small" style="margin-top:.4rem" @click="jumpToLatest">Jump to the latest line ↓</button>
           <form class="row" style="margin-top:.8rem" @submit.prevent="sendQuestion">
             <select v-model="suspect" style="width:auto" aria-label="Suspect" :disabled="finished">
               <option v-for="s in game.suspects" :key="s.id" :value="s.id">{{ s.name }}</option>
@@ -276,10 +304,27 @@ const kind = (who: string) => who === 'detective' ? 'detective' : (who === 'narr
         </div>
         <div class="card">
           <h3>Notebook</h3>
-          <p v-if="!game.clues.length" class="muted small">Search the rooms to find clues.</p>
-          <ul class="small" style="padding-left:1.1rem; margin:0"><li v-for="(clue, i) in game.clues" :key="i">{{ clue }}</li></ul>
+          <h4 class="small muted" style="margin:.2rem 0">Rooms</h4>
+          <ul class="small notebook-rooms">
+            <li v-for="r in game.rooms" :key="r.id">{{ r.searched ? '✓' : '○' }} {{ r.name }}
+              <span class="muted">{{ r.searched ? 'searched' : 'not searched yet' }}</span></li>
+          </ul>
+          <h4 class="small muted" style="margin:.6rem 0 .2rem">Clues found ({{ game.clues.length }})</h4>
+          <p v-if="!game.clues.length" class="muted small">None yet. Search the rooms to find clues.</p>
+          <ol class="small" style="padding-left:1.3rem; margin:0"><li v-for="(clue, i) in game.clues" :key="i" style="margin-bottom:.3rem">{{ clue }}</li></ol>
           <button ref="accuseButton" class="danger" style="margin-top:.8rem" :disabled="locked" @click="openAccusation">Accuse…</button>
         </div>
+        <details class="card help">
+          <summary>Controls and help</summary>
+          <ul class="small">
+            <li><strong>3D view:</strong> drag to turn the camera, scroll or pinch to zoom, click a person, room or the desk to
+              select it. Reset camera returns to the start.</li>
+            <li><strong>Without a mouse:</strong> use the “In the scene” buttons, then the panels; Tab moves between them,
+              Enter sends, Escape closes the accusation.</li>
+            <li>Nothing is sent until you press Ask, Search, Search files, Accuse or confirm. One action runs at a time.</li>
+            <li>You have a limited number of questions. A wrong accusation ends the case.</li>
+          </ul>
+        </details>
         <div class="card"><LeaderboardTable ref="board" game="mystery" compact /></div>
       </aside>
     </div>
@@ -294,6 +339,9 @@ const kind = (who: string) => who === 'detective' ? 'detective' : (who === 'narr
         <div class="field"><label for="acc-w">With what?</label>
           <select id="acc-w" v-model="pick.weapon" required><option value="" disabled>Choose a weapon</option>
             <option v-for="w in game.weapons" :key="w.id" :value="w.id">{{ w.name }}</option></select></div>
+        <p v-if="pick.suspect && pick.weapon" class="small review" role="status">
+          You will accuse <strong>{{ suspectName(pick.suspect) }}</strong> with <strong>{{ weaponName(pick.weapon) }}</strong>.
+        </p>
         <div class="row" style="margin-top:1rem">
           <button class="danger" :disabled="busy || !pick.suspect || !pick.weapon">Accuse</button>
           <button type="button" @click="closeAccusation">Cancel</button>

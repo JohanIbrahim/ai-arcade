@@ -12,7 +12,7 @@ import type { SceneInstance, SceneModule } from '~/scene/types'
 import type { Quality } from '~/utils/graphics'
 
 const props = defineProps<{ game: 'mystery' | 'kitchen' | 'quiz', state: any, focus?: any, quality: Quality,
-  reducedMotion: boolean, label: string }>()
+  reducedMotion: boolean, label: string, hint?: string }>()
 const emit = defineEmits<{ pick: [pick: PickData], hover: [pick: PickData | null], ready: [], failed: [reason: string] }>()
 
 const INIT_TIMEOUT_MS = 10000
@@ -97,5 +97,6 @@ defineExpose({
   <div ref="box" class="scene-box" :aria-label="label" role="img">
     <canvas ref="canvas" class="scene-canvas" />
     <div v-if="status === 'loading'" class="scene-overlay"><span class="dots">Building the scene</span></div>
+    <div v-else-if="hint" class="scene-hint" aria-hidden="true"><span>{{ hint }}</span></div>
   </div>
 </template>

@@ -9,7 +9,8 @@ import * as THREE from 'three'
 import type { SceneEngine } from './engine'
 import type { SceneModule } from './types'
 
-export interface MysteryFocus { suspect?: string, room?: string, desk?: boolean, pending?: string }
+/** Local selection from the page. hover is 'kind:id' of the object under the mouse (from the engine). */
+export interface MysteryFocus { suspect?: string, room?: string, desk?: boolean, pending?: string, hover?: string }
 
 // Four room plots around a central hall (x, z of the room's centre). The front edge (+z) is open: a cutaway.
 const ROOM_SPOTS: [number, number][] = [[-4.4, -2.9], [4.4, -2.9], [-4.4, 2.6], [4.4, 2.6]]
@@ -83,6 +84,13 @@ function build(engine: SceneEngine, state: any, focus: MysteryFocus) {
 
   // A gold outline drawn as four thin bars: used for the selected room, suspect base and desk.
   const goldMat = mat(GOLD, { emissive: GOLD, emissiveIntensity: 0.7, roughness: 0.4 })
+  const hoverMat = mat(0xdcd6ff, { emissive: 0xdcd6ff, emissiveIntensity: 0.35, roughness: 0.6, transparent: true, opacity: 0.7 })
+  /** One look for every interactable: selected = solid gold, hovered = pale outline, otherwise none. */
+  function setOutline(group: THREE.Group, mode: 'off' | 'hover' | 'selected') {
+    group.visible = mode !== 'off'
+    const material = mode === 'hover' ? hoverMat : goldMat
+    for (const child of group.children) (child as THREE.Mesh).material = material
+  }
   function outline(w: number, d: number) {
     const group = new THREE.Group()
     const bar = 0.09
@@ -146,7 +154,16 @@ function build(engine: SceneEngine, state: any, focus: MysteryFocus) {
   function furnish(group: THREE.Group, theme: Theme, outer: number) {
     const wood = 0x6b4a2f
     const dark = 0x3e2a1d
+    // A framed painting on every back wall: decoration only, the same in every room.
+    group.add(box(1.0, 0.7, 0.04, 0x8a6a35, -outer * 1.4, 1.25, -ROOM_D / 2 + 0.12),
+      box(0.86, 0.56, 0.05, 0x2f3f5a, -outer * 1.4, 1.25, -ROOM_D / 2 + 0.14))
     if (theme === 'study') {
+      group.add(box(1.3, 1.0, 0.35, 0x6a6460, outer * 1.9, 0.66, -ROOM_D / 2 + 0.28),  // fireplace
+        box(0.7, 0.5, 0.1, 0x1a1414, outer * 1.9, 0.45, -ROOM_D / 2 + 0.42),
+        box(1.5, 0.08, 0.45, 0x4e4844, outer * 1.9, 1.2, -ROOM_D / 2 + 0.3))
+      const embers = new THREE.PointLight(0xff7a3a, 2.5, 2.5, 2)
+      embers.position.set(outer * 1.9, 0.5, -ROOM_D / 2 + 0.7)
+      group.add(embers)
       group.add(box(1.7, 0.1, 0.8, wood, outer * 0.6, 0.85, -0.9))               // writing desk
       group.add(box(1.5, 0.7, 0.6, dark, outer * 0.6, 0.5, -0.9))
       group.add(box(0.6, 0.08, 0.6, 0x7a2e2e, outer * 0.6, 0.55, -0.1))          // chair seat
@@ -196,6 +213,21 @@ function build(engine: SceneEngine, state: any, focus: MysteryFocus) {
       group.add(box(0.9, 0.06, 0.9, wood, 0, 0.6, 0.4), box(0.1, 0.45, 0.1, dark, 0, 0.36, 0.4))
     }
   }
+
+  // ---- the hall: a tall clock at the back (midnight is in the public intro) and two wall sconces ----
+  const clock = new THREE.Group()
+  clock.add(box(0.6, 2.0, 0.4, 0x3e2a1d, 0, 1.0, 0), box(0.44, 0.44, 0.05, 0xe8dcc0, 0, 1.6, 0.22),
+    box(0.04, 0.18, 0.02, 0x1a1414, 0, 1.68, 0.26), box(0.2, 0.4, 0.04, 0x8a7a50, 0, 0.8, 0.21))
+  clock.position.set(0, 0, -4.7)
+  root.add(clock)
+  for (const sx of [-1.4, 1.4]) {
+    const sconce = new THREE.Mesh(t(new THREE.SphereGeometry(0.09, 8, 6)), mat(lampColor, { emissive: lampColor, emissiveIntensity: 1.2 }))
+    sconce.position.set(sx, 1.7, -4.9)
+    root.add(sconce)
+  }
+  const hallLight = new THREE.PointLight(lampColor, 5, 7, 1.6)
+  hallLight.position.set(0, 2.6, -2.5)
+  root.add(hallLight)
 
   // ---- suspects: stylized figures gathered in the hall, an equal arc, facing the viewer ----
   interface FigureBits { group: THREE.Group, ring: THREE.Group }
@@ -280,21 +312,54 @@ function build(engine: SceneEngine, state: any, focus: MysteryFocus) {
     return true
   }
 
+  // Evidence marker pop-in when a room becomes searched while the scene is open (not on first build).
+  let first = true
+  function popMarker(marker: THREE.Group, key: string) {
+    let time = 0
+    marker.scale.setScalar(0.01)
+    engine.animate(`marker-${key}`, (dt) => {
+      time = Math.min(0.6, time + dt)
+      const k = time / 0.6
+      marker.scale.setScalar(Math.max(0.01, 1 + Math.sin(k * Math.PI) * 0.25 * (1 - k)) * Math.min(1, k * 1.6))
+      if (time >= 0.6) marker.scale.setScalar(1)
+      return time < 0.6
+    })
+  }
+
+  let lastSelection = ''
   function update(next: any, nextFocus: MysteryFocus = {}) {
     const locked = !next || ['won', 'lost', 'confirming'].includes(next.status)
+    const mode = (key: string, selected: boolean) => selected ? 'selected' : nextFocus.hover === key ? 'hover' : 'off'
     for (const room of next?.rooms ?? []) {
       const bits = roomBits.get(room.id)
       if (!bits) continue
-      bits.ring.visible = nextFocus.room === room.id
-      bits.marker.visible = !!room.searched
+      setOutline(bits.ring, mode(`room:${room.id}`, nextFocus.room === room.id))
+      if (room.searched && !bits.marker.visible) {
+        bits.marker.visible = true
+        if (!first) popMarker(bits.marker, room.id)
+      } else if (!room.searched) bits.marker.visible = false
       bits.floor.userData.pick.disabled = locked
     }
     for (const [id, bits] of figures) {
-      bits.ring.visible = nextFocus.suspect === id
+      setOutline(bits.ring, mode(`suspect:${id}`, nextFocus.suspect === id))
       bits.group.userData.pick.disabled = locked
     }
-    deskRing.visible = !!nextFocus.desk
+    setOutline(deskRing, mode('files:desk', !!nextFocus.desk))
     desk.userData.pick.disabled = locked
+    first = false
+
+    // Ease the view a little toward what was just selected (local only; none with reduced motion).
+    const selection = nextFocus.room ? `room:${nextFocus.room}` : nextFocus.desk ? 'files:desk'
+      : nextFocus.suspect ? `suspect:${nextFocus.suspect}` : ''
+    if (selection !== lastSelection) {
+      const initial = lastSelection === '' && selection.startsWith('suspect:')
+      lastSelection = selection
+      if (!initial) {
+        const target = nextFocus.room ? roomBits.get(nextFocus.room)?.floor : nextFocus.desk ? desk
+          : figures.get(nextFocus.suspect ?? '')?.group
+        engine.lookToward(target ? target.getWorldPosition(new THREE.Vector3()) : null)
+      }
+    }
 
     const wanted = nextFocus.pending ?? ''
     if (wanted !== pendingRoom) {

@@ -43,6 +43,8 @@ export class Tracker {
 }
 
 const CLICK_SLOP_PX = 6
+const WIDE_ASPECT = 1.5
+const MAX_FOV = 80
 const CLICK_MAX_MS = 700
 
 export class SceneEngine {
@@ -130,6 +132,12 @@ export class SceneEngine {
     this.renderer.setPixelRatio(drawingPixelRatio(this.quality, window.devicePixelRatio, width, height))
     this.renderer.setSize(width, height, false)
     this.camera.aspect = width / height
+    // On narrow (portrait) canvases keep the same horizontal view by widening the vertical angle, so a phone
+    // sees the whole scene instead of a cropped middle. Capped so it never turns into a fish-eye.
+    const base = this.options.camera.fov ?? 45
+    const wide = this.camera.aspect < WIDE_ASPECT
+      ? 2 * Math.atan(Math.tan((base * Math.PI) / 360) * (WIDE_ASPECT / this.camera.aspect)) * (180 / Math.PI) : base
+    this.camera.fov = Math.min(MAX_FOV, wide)
     this.camera.updateProjectionMatrix()
     this.requestRender()
   }
@@ -152,8 +160,34 @@ export class SceneEngine {
   }
 
   resetCamera() {
+    this.animations.delete('camera')
     this.controls.reset()
     this.requestRender()
+  }
+
+  /**
+   * Ease the view a little toward a point of interest (or back to the start with null): the target and the camera
+   * move together, so the angle and zoom the player chose stay the same. Purely local. With reduced motion the
+   * camera does not move at all (the selection outline is enough).
+   */
+  lookToward(point: THREE.Vector3 | null, weight = 0.35) {
+    if (this.reducedMotion || this.disposed) return
+    const home = this.controls.target0
+    const goal = point ? home.clone().lerp(point, weight) : home.clone()
+    const from = this.controls.target.clone()
+    if (from.distanceTo(goal) < 0.01) return
+    let time = 0
+    const DURATION = 0.45
+    this.animate('camera', (dt) => {
+      time = Math.min(DURATION, time + dt)
+      const k = time / DURATION
+      const eased = k < 0.5 ? 2 * k * k : 1 - (-2 * k + 2) ** 2 / 2
+      const next = from.clone().lerp(goal, eased)
+      this.camera.position.add(next.clone().sub(this.controls.target))
+      this.controls.target.copy(next)
+      this.controls.update()
+      return time < DURATION
+    })
   }
 
   // ---- the scheduler: one loop, on demand ----------------------------------------------------------------------
