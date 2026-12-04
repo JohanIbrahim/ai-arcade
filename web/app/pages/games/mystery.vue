@@ -1,45 +1,143 @@
 <script setup lang="ts">
-const { game, busy, streaming, resume, start, ask, search, files, accuse, confirm, forget } = useMystery()
+// Midnight Mansion. One controller (useMystery) drives both views: the 3D manor and the Classic panels show the
+// same public state and send the same commands. The scene only changes what is SELECTED; every command (ask,
+// search, files, accuse, confirm) is an explicit button press or form submit in the HTML below.
+const { game, busy, pending, streaming, streamingFor, resume, start, ask, search, files, accuse, confirm, forget } = useMystery()
+const { prefs, reducedMotion, show3d, useClassic } = useGraphics()
 const suspect = ref('s1')
+const room = ref('')
+const desk = ref(false)
+const searchingRoom = ref('')
+const scene = ref<{ resetCamera: () => void } | null>(null)
+const sceneReady = ref(false)
+const questionBox = ref<HTMLInputElement | null>(null)
+const filesBox = ref<HTMLInputElement | null>(null)
+const roomButtons = ref<HTMLElement | null>(null)
+const accuseButton = ref<HTMLButtonElement | null>(null)
+const accuseFirst = ref<HTMLSelectElement | null>(null)
+const verdictCard = ref<HTMLElement | null>(null)
+const confirmCard = ref<HTMLElement | null>(null)
 const question = ref('')
 const query = ref('')
 const accusing = ref(false)
 const pick = reactive({ suspect: '', weapon: '' })
 const board = ref<{ load: () => void } | null>(null)
 const chat = ref<HTMLElement | null>(null)
+const opening = ref(true)
 
+// Resume the saved case; create one only when there is none. Mounting or remounting the 3D view never does.
 onMounted(async () => {
-  await resume()
-  if (!game.value) await start()
+  try {
+    await resume()
+    if (!game.value) await start()
+  } finally {
+    opening.value = false
+  }
 })
 
 const finished = computed(() => ['won', 'lost'].includes(game.value?.status))
+const confirming = computed(() => game.value?.status === 'confirming')
+const locked = computed(() => busy.value || finished.value || confirming.value)
 const suspectName = (id: string) => game.value?.suspects.find((s: any) => s.id === id)?.name ?? id
+const roomOf = (id: string) => game.value?.rooms.find((r: any) => r.id === id)
+const selectedRoom = computed(() => roomOf(room.value))
+const focus = computed(() => ({ suspect: room.value || desk.value ? '' : suspect.value, room: room.value, desk: desk.value,
+  pending: pending.value === 'search' ? searchingRoom.value : '' }))
+const searchedCount = computed(() => game.value?.rooms.filter((r: any) => r.searched).length ?? 0)
+const pendingLabel = computed(() => ({ ask: 'Waiting for an answer', search: 'Searching the room',
+  files: 'Reading the case files', accuse: 'Making the accusation', confirm: 'Settling the accusation',
+  start: 'Opening a new case' } as Record<string, string>)[pending.value ?? ''] ?? '')
+
 watch(() => [game.value?.history?.length, streaming.value], async () => {
   await nextTick()
   if (chat.value) chat.value.scrollTop = chat.value.scrollHeight
 })
-watch(finished, (now) => { if (now) setTimeout(() => board.value?.load(), 800) })
+// When the case ends, show the verdict, move focus to it and refresh the leaderboard (the server's points).
+watch(finished, async (now) => {
+  if (!now) return
+  await nextTick()
+  verdictCard.value?.focus()
+  setTimeout(() => board.value?.load(), 800)
+})
+watch(confirming, async (now) => {
+  if (!now) return
+  await nextTick()
+  confirmCard.value?.querySelector<HTMLElement>('button:last-child')?.focus() // the safe choice
+})
 
+// The text box is cleared only when the command really went through; a refused or failed one keeps the text.
 async function sendQuestion() {
   const text = question.value.trim()
   if (!text) return
-  question.value = ''
-  await ask(suspect.value, text)
+  if (await ask(suspect.value, text) === 'done') question.value = ''
 }
 async function sendQuery() {
   const text = query.value.trim()
   if (!text) return
-  query.value = ''
-  await files(text)
+  if (await files(text) === 'done') query.value = ''
+}
+async function searchRoom(id: string) {
+  if (!id || roomOf(id)?.searched) return
+  room.value = id
+  searchingRoom.value = id
+  try {
+    await search(id)
+  } finally {
+    searchingRoom.value = ''
+  }
+}
+
+async function openAccusation() {
+  accusing.value = true
+  if (!pick.suspect) pick.suspect = suspect.value
+  await nextTick()
+  accuseFirst.value?.focus()
+}
+async function closeAccusation() {
+  accusing.value = false
+  await nextTick()
+  accuseButton.value?.focus()
 }
 async function makeAccusation() {
   accusing.value = false
-  await accuse(pick.suspect, pick.weapon)
+  await accuse(pick.suspect, pick.weapon) // the server answers with status 'confirming': the confirm card opens
+}
+async function answerConfirm(yes: boolean) {
+  const result = await confirm(yes)
+  if (!yes && result === 'done') {
+    await nextTick()
+    accuseButton.value?.focus()
+  }
 }
 async function newCase() {
   forget()
+  room.value = ''
+  desk.value = false
+  pick.suspect = ''
+  pick.weapon = ''
   await start()
+}
+
+// The scene and the "In the scene" buttons only change what is selected; they never send anything.
+function onPick(target: { kind: string, id: string }) {
+  if (target.kind === 'suspect') {
+    suspect.value = target.id
+    desk.value = false
+    room.value = ''
+    questionBox.value?.focus({ preventScroll: true })
+  } else if (target.kind === 'room') {
+    room.value = target.id
+    desk.value = false
+  } else if (target.kind === 'files') {
+    desk.value = true
+    room.value = ''
+    filesBox.value?.focus({ preventScroll: true })
+  }
+}
+watch(show3d, (on) => { if (!on) sceneReady.value = false })
+function onSceneFailed(reason: string) {
+  sceneReady.value = false
+  useClassic(reason)
 }
 const kind = (who: string) => who === 'detective' ? 'detective' : (who === 'narrator' || who === 'files') ? who : 'suspect'
 </script>
@@ -51,32 +149,80 @@ const kind = (who: string) => who === 'detective' ? 'detective' : (who === 'narr
       <NuxtLink to="/games/mystery/leaderboard">Full leaderboard</NuxtLink>
     </div>
     <h1 style="margin-top:.6rem">Midnight Mansion</h1>
-    <p v-if="!game" class="muted dots">Opening the case</p>
+    <ViewControls :can-reset="sceneReady" @reset="scene?.resetCamera()" />
+    <p v-if="!game && opening" class="muted dots">Opening the case</p>
+    <div v-else-if="!game" class="card">
+      <p>The case could not be opened.</p>
+      <button class="primary" :disabled="busy" @click="newCase">Try again</button>
+    </div>
     <div v-else class="game-layout">
       <section class="stack">
-        <div class="card">
-          <h2>{{ game.title }}</h2>
+        <div class="card objective" aria-label="Case status">
+          <h2 style="margin-top:0">{{ game.title }}</h2>
           <p class="muted">{{ game.intro }}</p>
-          <div class="row small">
+          <p class="small" style="margin:0">
+            <strong>Objective:</strong> find who did it and with what. Question suspects, search rooms and read the
+            case files, then make one accusation.
+          </p>
+          <div class="row small" style="margin-top:.5rem">
             <span class="badge">Questions left: {{ game.questions_left }}</span>
-            <span class="badge">Model steps left: {{ game.steps_left }}</span>
-            <span :class="['badge', game.status === 'won' ? 'good' : game.status === 'lost' ? 'bad' : '']">{{ game.status }}</span>
+            <span class="badge">Rooms searched: {{ searchedCount }} / {{ game.rooms.length }}</span>
+            <span class="badge">Clues: {{ game.clues.length }}</span>
+            <span :class="['badge', game.status === 'won' ? 'good' : game.status === 'lost' ? 'bad' : '']">
+              {{ game.status === 'confirming' ? 'Waiting for your confirmation' : game.status }}</span>
+            <span v-if="pendingLabel" class="badge dots" role="status">{{ pendingLabel }}</span>
           </div>
         </div>
 
-        <div v-if="game.status === 'confirming' && game.pending" class="card notice wait">
-          <h3>Are you sure?</h3>
+        <div v-if="show3d" class="stack">
+          <GameScene ref="scene" game="mystery" :state="game" :focus="focus" :quality="prefs.quality"
+                     :reduced-motion="reducedMotion" label="Ravensworth Manor: rooms, suspects and the case-file desk"
+                     @pick="onPick" @ready="sceneReady = true" @failed="onSceneFailed" />
+          <div class="scene-objects" role="group" aria-label="In the scene">
+            <span class="small muted">In the scene:</span>
+            <button v-for="s in game.suspects" :key="s.id" type="button" :class="{ chosen: suspect === s.id && !room && !desk }"
+                    :aria-pressed="suspect === s.id && !room && !desk" @click="onPick({ kind: 'suspect', id: s.id })">{{ s.name }}</button>
+            <button v-for="r in game.rooms" :key="r.id" type="button" :class="{ chosen: room === r.id }"
+                    :aria-pressed="room === r.id" @click="onPick({ kind: 'room', id: r.id })">{{ r.name }}<span v-if="r.searched"> ✓</span></button>
+            <button type="button" :class="{ chosen: desk }" :aria-pressed="desk" @click="onPick({ kind: 'files', id: 'desk' })">Case files desk</button>
+          </div>
+          <div class="card selection" aria-live="polite">
+            <template v-if="selectedRoom">
+              <strong>{{ selectedRoom.name }}</strong>
+              <span v-if="selectedRoom.searched" class="small muted"> · already searched: its clues are in your notebook.</span>
+              <div class="row" style="margin-top:.5rem">
+                <button class="primary" :disabled="locked || selectedRoom.searched" @click="searchRoom(selectedRoom.id)">
+                  {{ searchingRoom === selectedRoom.id ? 'Searching…' : `Search the ${selectedRoom.name}` }}</button>
+              </div>
+            </template>
+            <template v-else-if="desk">
+              <strong>Case files desk</strong>
+              <span class="small muted"> · type a search in Case files below (police notes, coroner report, ledger).</span>
+            </template>
+            <template v-else>
+              <strong>{{ suspectName(suspect) }}</strong>
+              <span class="small muted"> · type your question in Interrogation below. Click a room to search it.</span>
+            </template>
+          </div>
+        </div>
+
+        <div v-if="confirming && game.pending" ref="confirmCard" class="card notice wait" role="alertdialog" aria-labelledby="confirm-title">
+          <h3 id="confirm-title">Are you sure?</h3>
           <p>{{ game.pending.question }}</p>
           <div class="row">
-            <button class="danger" :disabled="busy" @click="confirm(true)">Yes, accuse</button>
-            <button :disabled="busy" @click="confirm(false)">No, step back</button>
+            <button class="danger" :disabled="busy" @click="answerConfirm(true)">Yes, accuse</button>
+            <button :disabled="busy" @click="answerConfirm(false)">No, step back</button>
           </div>
         </div>
 
-        <div v-if="finished" :class="['card', 'notice', game.status === 'won' ? 'ok' : 'error']">
+        <div v-if="finished" ref="verdictCard" tabindex="-1" :class="['card', 'notice', game.status === 'won' ? 'ok' : 'error']">
           <h3>{{ game.status === 'won' ? 'Case solved!' : 'The killer walks free.' }}</h3>
           <p>{{ game.history[game.history.length - 1]?.text }}</p>
-          <button class="primary" :disabled="busy" @click="newCase">Start a new case</button>
+          <p class="small muted">Questions used: {{ game.questions_used }}. The result has been sent to the leaderboard (see your rank).</p>
+          <div class="row">
+            <button class="primary" :disabled="busy" @click="newCase">Start a new case</button>
+            <NuxtLink to="/games/mystery/leaderboard">Full leaderboard</NuxtLink>
+          </div>
         </div>
 
         <div class="card">
@@ -86,25 +232,27 @@ const kind = (who: string) => who === 'detective' ? 'detective' : (who === 'narr
             <div v-for="(line, index) in game.history" :key="index" :class="['bubble', kind(line.who)]">
               <span class="who">{{ line.who }}</span>{{ line.text }}
             </div>
-            <div v-if="streaming" class="bubble suspect"><span class="who">{{ suspectName(suspect) }}</span>{{ streaming }}</div>
-            <div v-else-if="busy" class="bubble narrator dots">Thinking</div>
+            <div v-if="streaming" class="bubble suspect"><span class="who">{{ suspectName(streamingFor) }}</span>{{ streaming }}</div>
+            <div v-else-if="pending === 'ask'" class="bubble narrator dots">Thinking</div>
           </div>
           <form class="row" style="margin-top:.8rem" @submit.prevent="sendQuestion">
             <select v-model="suspect" style="width:auto" aria-label="Suspect" :disabled="finished">
               <option v-for="s in game.suspects" :key="s.id" :value="s.id">{{ s.name }}</option>
             </select>
-            <input v-model="question" maxlength="200" placeholder="Ask a question (up to 200 characters)" style="flex:1; min-width:200px"
-                   :disabled="busy || finished || game.status === 'confirming' || game.questions_left === 0" aria-label="Question">
-            <button class="primary" :disabled="busy || !question.trim() || finished || game.status === 'confirming'">Ask</button>
+            <input ref="questionBox" v-model="question" maxlength="200" placeholder="Ask a question (up to 200 characters)" style="flex:1; min-width:200px"
+                   :disabled="locked || game.questions_left === 0" aria-label="Question">
+            <button class="primary" :disabled="locked || !question.trim() || game.questions_left === 0">Ask</button>
           </form>
+          <p v-if="game.questions_left === 0 && !finished" class="small muted">No questions left: search, read the files, or accuse.</p>
         </div>
 
         <div class="card">
           <h3>Search a room</h3>
-          <div class="row">
-            <button v-for="room in game.rooms" :key="room.id" :disabled="busy || finished || game.status === 'confirming'"
-                    :class="{ chosen: room.searched }" @click="search(room.id)">
-              {{ room.name }}<span v-if="room.searched" class="small">✓</span>
+          <div ref="roomButtons" class="row">
+            <button v-for="r in game.rooms" :key="r.id" :data-room="r.id" :disabled="locked || r.searched"
+                    :class="{ chosen: r.searched }" :aria-label="r.searched ? `${r.name} (already searched)` : `Search the ${r.name}`"
+                    @click="searchRoom(r.id)">
+              {{ r.name }}<span v-if="r.searched" class="small"> ✓ searched</span><span v-else-if="searchingRoom === r.id" class="small"> …</span>
             </button>
           </div>
         </div>
@@ -112,9 +260,9 @@ const kind = (who: string) => who === 'detective' ? 'detective' : (who === 'narr
         <div class="card">
           <h3>Case files</h3>
           <form class="row" @submit.prevent="sendQuery">
-            <input v-model="query" maxlength="200" placeholder="Search the police notes, coroner report and ledger" style="flex:1"
-                   :disabled="busy || finished || game.status === 'confirming'" aria-label="Case file search">
-            <button :disabled="busy || !query.trim() || finished">Search files</button>
+            <input ref="filesBox" v-model="query" maxlength="200" placeholder="Search the police notes, coroner report and ledger" style="flex:1"
+                   :disabled="locked" aria-label="Case file search">
+            <button :disabled="locked || !query.trim()">Search files</button>
           </form>
         </div>
       </section>
@@ -127,29 +275,28 @@ const kind = (who: string) => who === 'detective' ? 'detective' : (who === 'narr
           </div>
         </div>
         <div class="card">
-          <h3>Clues found</h3>
+          <h3>Notebook</h3>
           <p v-if="!game.clues.length" class="muted small">Search the rooms to find clues.</p>
           <ul class="small" style="padding-left:1.1rem; margin:0"><li v-for="(clue, i) in game.clues" :key="i">{{ clue }}</li></ul>
-          <button class="danger" style="margin-top:.8rem" :disabled="busy || finished || game.status === 'confirming'"
-                  @click="accusing = true">Accuse…</button>
+          <button ref="accuseButton" class="danger" style="margin-top:.8rem" :disabled="locked" @click="openAccusation">Accuse…</button>
         </div>
         <div class="card"><LeaderboardTable ref="board" game="mystery" compact /></div>
       </aside>
     </div>
 
-    <div v-if="accusing && game" class="modal-back" @click.self="accusing = false">
-      <form class="card modal" @submit.prevent="makeAccusation">
-        <h2>Make an accusation</h2>
+    <div v-if="accusing && game" class="modal-back" @click.self="closeAccusation" @keydown.esc="closeAccusation">
+      <form class="card modal" role="dialog" aria-modal="true" aria-labelledby="acc-title" @submit.prevent="makeAccusation">
+        <h2 id="acc-title">Make an accusation</h2>
         <p class="muted small">You will be asked to confirm. A wrong accusation ends the case.</p>
         <div class="field"><label for="acc-s">Who did it?</label>
-          <select id="acc-s" v-model="pick.suspect" required><option value="" disabled>Choose a suspect</option>
+          <select id="acc-s" ref="accuseFirst" v-model="pick.suspect" required><option value="" disabled>Choose a suspect</option>
             <option v-for="s in game.suspects" :key="s.id" :value="s.id">{{ s.name }}</option></select></div>
         <div class="field"><label for="acc-w">With what?</label>
           <select id="acc-w" v-model="pick.weapon" required><option value="" disabled>Choose a weapon</option>
             <option v-for="w in game.weapons" :key="w.id" :value="w.id">{{ w.name }}</option></select></div>
         <div class="row" style="margin-top:1rem">
-          <button class="danger" :disabled="!pick.suspect || !pick.weapon">Accuse</button>
-          <button type="button" @click="accusing = false">Cancel</button>
+          <button class="danger" :disabled="busy || !pick.suspect || !pick.weapon">Accuse</button>
+          <button type="button" @click="closeAccusation">Cancel</button>
         </div>
       </form>
     </div>

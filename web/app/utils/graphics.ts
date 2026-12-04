@@ -1,0 +1,51 @@
+// Graphics preferences: which view, how much graphics work, motion and sound. Not sensitive; kept in localStorage.
+// Pure functions here so they can be tested without a browser; useGraphics() wires them to the page.
+export type GameView = '3d' | 'classic'
+export type Quality = 'low' | 'medium' | 'high'
+export type Motion = 'auto' | 'reduce' | 'full'
+
+export interface GraphicsPrefs { view: GameView, quality: Quality, motion: Motion, sound: boolean }
+
+export const GRAPHICS_KEY = 'arcade.graphics'
+// Classic stays the default until a game's 3D view is complete (Prompt 19 switches it to 3D).
+export const DEFAULT_PREFS: GraphicsPrefs = { view: '3d', quality: 'medium', motion: 'auto', sound: false }
+
+export interface QualityPreset { pixelRatio: number, maxPixels: number, antialias: boolean, shadows: boolean,
+  shadowMapSize: number }
+
+// Drawing-buffer caps (docs/3D_UPGRADE_PLAN.md section 4): pixel ratio 1 / 1.5 / 2 and a pixel-count ceiling.
+export const QUALITY: Record<Quality, QualityPreset> = {
+  low: { pixelRatio: 1, maxPixels: 1280 * 800, antialias: false, shadows: false, shadowMapSize: 0 },
+  medium: { pixelRatio: 1.5, maxPixels: 1920 * 1200, antialias: true, shadows: true, shadowMapSize: 1024 },
+  high: { pixelRatio: 2, maxPixels: 2560 * 1600, antialias: true, shadows: true, shadowMapSize: 2048 },
+}
+
+const pick = <T extends string>(value: unknown, allowed: readonly T[], fallback: T): T =>
+  (allowed as readonly unknown[]).includes(value) ? value as T : fallback
+
+/** Saved text -> valid preferences. Anything unknown or damaged falls back to the defaults. */
+export function parsePrefs(raw: string | null | undefined): GraphicsPrefs {
+  let data: any = {}
+  try { data = raw ? JSON.parse(raw) : {} } catch { data = {} }
+  if (!data || typeof data !== 'object') data = {}
+  return {
+    view: pick(data.view, ['3d', 'classic'] as const, DEFAULT_PREFS.view),
+    quality: pick(data.quality, ['low', 'medium', 'high'] as const, DEFAULT_PREFS.quality),
+    motion: pick(data.motion, ['auto', 'reduce', 'full'] as const, DEFAULT_PREFS.motion),
+    sound: data.sound === true,
+  }
+}
+
+/** Reduced motion: the player's choice, or the system setting when the choice is 'auto'. */
+export function wantsReducedMotion(motion: Motion, systemPrefersReduced: boolean): boolean {
+  return motion === 'reduce' || (motion === 'auto' && systemPrefersReduced)
+}
+
+/** The pixel ratio to draw at: the preset's cap, the screen's ratio, and the pixel ceiling, whichever is lowest. */
+export function drawingPixelRatio(quality: Quality, devicePixelRatio: number, width: number, height: number): number {
+  const preset = QUALITY[quality]
+  let ratio = Math.min(preset.pixelRatio, Math.max(devicePixelRatio || 1, 0.5))
+  const area = Math.max(1, width) * Math.max(1, height)
+  if (area * ratio * ratio > preset.maxPixels) ratio = Math.sqrt(preset.maxPixels / area)
+  return Math.max(0.5, Math.round(ratio * 100) / 100)
+}

@@ -8,10 +8,12 @@
     "start": "node .output/server/index.mjs",
     "preview": "node node_modules/@nuxt/cli/bin/nuxi.mjs preview --port 3100",
     "typecheck": "node node_modules/@nuxt/cli/bin/nuxi.mjs typecheck",
-    "postinstall": "node node_modules/@nuxt/cli/bin/nuxi.mjs prepare"
+    "postinstall": "node node_modules/@nuxt/cli/bin/nuxi.mjs prepare",
+    "test": "node node_modules/vitest/vitest.mjs run"
   },
   "dependencies": {
     "nuxt": "^4.7.1",
+    "three": "^0.187.0",
     "vue": "^3.5.47",
     "vue-router": "^5.6.1"
   },
@@ -21,5 +23,9 @@
   "overrides": {
     "tar": "^8.1.2",
     "readdir-glob": "^4.0.0"
+  },
+  "devDependencies": {
+    "@types/three": "^0.187.0",
+    "vitest": "^5.1.2"
   }
 }
