@@ -17,5 +17,9 @@
   },
   "engines": {
     "node": ">=22"
+  },
+  "overrides": {
+    "tar": "^8.1.2",
+    "readdir-glob": "^4.0.0"
   }
 }

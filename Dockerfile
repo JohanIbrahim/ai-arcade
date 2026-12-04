@@ -19,7 +19,7 @@ RUN test -n "${SERVICE}" \
 
 WORKDIR /app
 COPY ${SERVICE}/requirements.txt /tmp/requirements.txt
-RUN pip install -r /tmp/requirements.txt && rm /tmp/requirements.txt
+RUN pip install --upgrade pip && pip install -r /tmp/requirements.txt && rm /tmp/requirements.txt
 
 COPY shared/ /app/shared/
 COPY harness/ /app/harness/

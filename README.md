@@ -1,0 +1,218 @@
+# AI Arcade
+
+Three small AI games behind one account: **Midnight Mansion** (a murder mystery), **Fridge Wars** (an AI kitchen)
+and **Quiz Showdown** (a quiz against three AI contestants). The AI writes the words; plain code decides who wins,
+what is safe to eat, and every score.
+
+- [For players](#for-players): download, install, first-run setup, play
+- [Game rules and leaderboards](#game-rules-and-leaderboards)
+- [What a game costs](#what-a-game-costs)
+- [For developers](#for-developers): quickstart (details in [DEVELOPING.md](DEVELOPING.md))
+- [Troubleshooting](#troubleshooting)
+
+---
+
+## For players
+
+You need nothing else installed: no Python, Node or Docker. You do need an API key from an AI provider (or a
+model running on your own computer with Ollama), because the games call a real AI model.
+
+### 1. Download
+
+Open the repository's **Releases** page on GitHub and download the file for your computer:
+
+| Your computer | File |
+|---|---|
+| Windows 10 or 11 (64-bit) | `ai-arcade-player-windows-x64.zip` |
+| Linux (64-bit, with a desktop) | `ai-arcade-player-linux-x64.tar.gz` |
+
+### 2. Install
+
+| Windows | Linux |
+|---|---|
+| Right-click the zip, **Extract All**, and move the folder somewhere permanent, for example `C:\Users\<you>\AI Arcade`. | `tar -xzf ai-arcade-player-linux-x64.tar.gz -C ~/.local/opt` (or any folder you like). |
+| Open the folder and double-click **AI Arcade** (or **Start AI Arcade.cmd**). Right-click it, **Pin to Start**, to open it from the Start menu next time. | Double-click `start-ai-arcade.sh`, or copy `ai-arcade.desktop` to `~/.local/share/applications/` to get it in your applications menu. |
+
+Your accounts, scores and settings are kept in your own data folder, not in the app folder:
+`%LOCALAPPDATA%\AIArcade` on Windows and `~/.local/share/ai-arcade` on Linux. To update, replace the app folder
+with the new download: everything you saved stays.
+
+### 3. First-run setup
+
+The first time, a small window asks which AI model to use:
+
+| Field | What to put |
+|---|---|
+| Model provider | OpenAI, Anthropic, Google Gemini, OpenRouter, Ollama (on this computer), another OpenAI-compatible server, or the practice model |
+| Model name | The model's own name without a prefix, for example `gpt-4o-mini`, `claude-3-5-haiku-latest`, `gemini-2.5-flash`, `llama3.2` |
+| API key | Your key from that provider (hidden while you type). Not needed for Ollama or the practice model |
+| Base URL (optional) | Only for OpenRouter, Ollama or your own server, for example `http://127.0.0.1:11434` |
+| Forgot-password email (optional) | An email address and an **app password** (not your normal password) so "Forgot password" can send you a link. Leave it empty and the sign-in page says "Password reset is off" |
+
+Press **Test key**: it sends one tiny request to the provider you chose and says **Connection verified!** or
+exactly what went wrong. Then **Save and start**.
+
+Your key is saved only on this computer, in `player_settings.json` in your data folder (readable only by you).
+It is never put in the app, the repository or a game's answers.
+
+**Switching provider** needs no code: open the AI Arcade window, click **Model settings**, pick another provider
+and model, press **Test key**, then **Save and start**. The games restart with the new model.
+
+**The practice model** is free and offline. Its answers are canned, so it is good for trying the games but not
+for real play.
+
+### 4. Play
+
+Your browser opens at **http://localhost:3100**. Create an account (email, username, a password of at least 10
+characters) and pick a game. Everything runs on your own computer; nothing crosses the network except the calls
+to your AI provider. **Closing the AI Arcade window stops the games.**
+
+The sign-in limits (5 wrong passwords per 15 minutes, and so on) count in memory in the Player build, because it
+is one program on one computer; they reset when you close the app.
+
+---
+
+## Game rules and leaderboards
+
+Every game has its own leaderboard. Only the server writes to it (a game pushes the finished result to the
+gateway with a secret the browser never has), and it shows usernames and Game IDs (`TQ-…`), never emails.
+
+### Midnight Mansion (LangChain + LangGraph)
+
+Find the killer and the weapon. Question the five suspects, search the rooms for clues and read the case files.
+
+| Rule | Value |
+|---|---|
+| Questions per case | 12 (searching and reading files are free) |
+| Longest question | 200 characters |
+| Accusing | Pick a suspect and a weapon, then confirm "Are you sure?" (it cannot be undone) |
+| Result | Right suspect **and** right weapon = solved (100 points); anything else = lost |
+| Effort column | Questions used in the solved cases |
+| **Ranking** | Most cases solved, then fewest questions used across solved cases, then username A-Z |
+
+The suspects never know the answer: only code (`case.judge`) reads the solution file.
+
+### Fridge Wars (CrewAI)
+
+List what is in your fridge (up to 12 items), your allergies and how many people eat. A chef writes a recipe, a
+nutritionist checks it and a critic scores it from 0 to 10.
+
+| Rule | Value |
+|---|---|
+| Pass score | 7 out of 10 |
+| Redos | Up to 2 (3 attempts). If none passes, the best dish is served if it scored at least 5, otherwise the order is refused |
+| Allergies | Checked by code against a list of names for each allergen; a dish holding one is never served |
+| Result | Served (points = the critic's score) or refused (0) |
+| Effort column | Redos used across served dishes |
+| **Ranking** | Highest total critic score for served dishes, then fewest redos across served dishes, then username A-Z |
+
+### Quiz Showdown (Google ADK)
+
+Pick a topic and play 5 rounds against three AI contestants (the rookie, the professor and the joker). A question
+writer makes each question and a panel answers.
+
+| Rule | Value |
+|---|---|
+| Rounds | 5 |
+| Time to answer | 30 seconds (plus 2 seconds of grace for the network); late answers score nothing |
+| Points | 10 for each right answer; one answer per round |
+| Answer key | Kept on the server until the round is over |
+| Effort column | Rounds played |
+| **Ranking** | Most total points across finished games, then most games finished, then username A-Z |
+
+---
+
+## What a game costs
+
+From `reports/summary.json` (20 games per game with a real model, made by `python report.py --runs 20 --yes`):
+
+| Number | Midnight Mansion | Fridge Wars | Quiz Showdown |
+|---|---|---|---|
+| Model | [STUDENT TO FILL: model from summary.json] | [STUDENT TO FILL] | [STUDENT TO FILL] |
+| Average cost per game (USD) | [STUDENT TO FILL: cost_game_avg] | [STUDENT TO FILL] | [STUDENT TO FILL] |
+| Most expensive game (USD) | [STUDENT TO FILL: cost_game_max] | [STUDENT TO FILL] | [STUDENT TO FILL] |
+| Model calls per game | [STUDENT TO FILL: calls_avg] | [STUDENT TO FILL] | [STUDENT TO FILL] |
+| Latency per whole game, average (s) | [STUDENT TO FILL: latency_game_avg] | [STUDENT TO FILL] | [STUDENT TO FILL] |
+
+Estimated cost per 100 games: [STUDENT TO FILL from the report]. Per 1,000 games: [STUDENT TO FILL].
+The full report is `reports/cost_report_<date>.md`.
+
+### Why these frameworks
+
+[STUDENT TO FILL: one paragraph in your own words on why LangGraph suits the mystery (a graph of turns with a
+pause before the accusation), why CrewAI suits the kitchen (roles that hand work to each other), and why ADK suits
+the quiz (several agents sharing a session, inspected with `adk web`). Say what you would choose differently.]
+
+---
+
+## For developers
+
+Prerequisites: Python 3.12 (3.11 works for the gateway; the AI frameworks are tested on 3.12), Node.js 22 LTS,
+Docker (for the full stack), Git.
+
+```powershell
+git clone <your fork> ai_arcade
+```
+```powershell
+cd ai_arcade
+```
+```powershell
+python scripts/setup.py --build-web
+```
+```powershell
+python scripts/start.py
+```
+
+Open http://localhost:3100. `python scripts/stop.py` stops everything. Without a `.env` the practice model is used,
+so nothing costs money. To use a real model, copy `.env.example` to `.env` and fill in the `LLM_` settings yourself
+(never commit it).
+
+The whole system with PostgreSQL, Redis, Mailpit and HTTPS:
+
+```powershell
+docker compose up --build
+```
+
+Then https://arcade.localhost (Caddy, local certificate) or http://localhost:3100. No `.env` is needed: secrets are
+generated into a Docker volume on first start.
+
+Tests, evals and the report (each service's tests run from its own folder and venv):
+
+```powershell
+.venv\Scripts\python -m pytest
+```
+```powershell
+cd gateway; .venv\Scripts\python -m pytest; cd ..
+```
+```powershell
+python evals/run.py --model fake
+```
+```powershell
+python report.py --runs 20 --yes
+```
+
+`report.py` and `evals/run.py --model real` call the real model and cost money: run them only on purpose.
+Everything else (folder map, ports, adding a game, pull-request rules) is in [DEVELOPING.md](DEVELOPING.md); how
+a click travels through the system is in [ARCHITECTURE.md](ARCHITECTURE.md).
+
+---
+
+## Troubleshooting
+
+| What you see | What to do |
+|---|---|
+| "Another program is using the arcade's ports" | AI Arcade is already open (check the taskbar), or another program uses port 3100 or 8300-8303. Close it and start again |
+| The browser did not open | Open http://localhost:3100 yourself |
+| Test key: "HTTP 401 … Check the API key" | The key is wrong or was revoked. Copy it again from your provider's website |
+| Test key: "HTTP 404 … Check the model name" | Use the model's bare name exactly as the provider lists it (no `openai/` prefix, except on OpenRouter) |
+| Test key: "HTTP 429" | Your provider account has no credit left or is rate limited |
+| Test key: "Cannot reach the server" | No internet, or for Ollama: start Ollama first (`ollama serve`) and pull the model (`ollama pull llama3.2`) |
+| "Too many tries. Try again in N seconds" | A limit was reached (for example 5 wrong passwords in 15 minutes); wait the time shown |
+| "You have used today's model budget. Come back tomorrow." | Each player has a daily cap of 300 model actions and 200,000 tokens, so nobody can run up the bill |
+| "This game is not running right now" | One game stopped. Close the AI Arcade window and open it again; the logs are in the `logs` folder of your data folder |
+| "This game has used its model budget" | Each game has a cap on model calls and tokens; finish it or start a new one |
+| "Password reset is off" | Open **Model settings** and add an email address and app password |
+| Answers look canned and repeat | You are on the practice model; choose a real provider in **Model settings** |
+| Linux: nothing happens on double-click | Run `./start-ai-arcade.sh` in a terminal to see the message; `--headless` runs without a window |
+| Developer: `docker compose up` says a port is already allocated | Another program uses 80, 443, 3100 or 8300-8303; stop it, or set `ARCADE_HTTP_PORT` / `ARCADE_HTTPS_PORT` |
+| Developer: the browser warns about the certificate on https://arcade.localhost | Trust Caddy's local root certificate (see SECURITY.md) or use http://localhost:3100 |

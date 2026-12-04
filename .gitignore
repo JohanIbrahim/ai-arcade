@@ -38,3 +38,4 @@ reports/raw/
 # Local tooling output
 *.log
 .arcade_pids.json
+*.crt
