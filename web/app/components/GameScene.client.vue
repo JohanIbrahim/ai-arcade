@@ -7,7 +7,8 @@
 // Failure handling: no WebGL 2, a renderer error, a lost context, or a scene that takes longer than
 // INIT_TIMEOUT_MS to start all emit 'failed'; the game shell then shows the reason and a Retry button,
 // while the HTML panel keeps the game playable.
-// Test hooks: ?gfx=fail makes the start fail, ?gfx=stall makes it never finish (to exercise the timeout).
+// Test hooks: ?gfx=fail makes the start fail, ?gfx=stall makes it never finish (to exercise the timeout),
+// ?gfx=bench exposes the engine's measure()/bench() for performance samples.
 import type { PickData, SceneEngine } from '~/scene/engine'
 import type { SceneInstance, SceneModule } from '~/scene/types'
 import type { Quality } from '~/utils/graphics'
@@ -39,6 +40,7 @@ function fail(reason: string) {
 }
 
 function teardown() {
+  if ((window as any).__arcadeBench === engine) delete (window as any).__arcadeBench
   try { instance?.dispose() } catch { /* ignore */ }
   instance = null
   engine?.dispose()
@@ -65,6 +67,9 @@ async function start() {
       onPick: pick => emit('pick', pick), onHover: pick => emit('hover', pick), onFailure: fail,
     })
     instance = scene.create(engine, props.state, props.focus)
+    engine.trimShadowCasters()
+    // ?gfx=bench exposes only renderer measurements (no game data) for docs/3D_PERFORMANCE.md.
+    if (hook === 'bench') (window as any).__arcadeBench = engine
     status.value = 'ready'
     emit('ready')
   } catch (error: any) {

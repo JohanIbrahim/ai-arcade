@@ -83,6 +83,7 @@ export class SceneEngine {
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping
     this.renderer.shadowMap.enabled = preset.shadows
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap
+    this.renderer.shadowMap.autoUpdate = false // see requestRender
     this.scene.background = new THREE.Color(options.background)
 
     const view = options.camera
@@ -101,7 +102,7 @@ export class SceneEngine {
     this.controls.maxAzimuthAngle = azimuth + view.azimuthRange
     this.controls.update()
     this.controls.saveState()
-    this.controls.addEventListener('change', this.requestRender)
+    this.controls.addEventListener('change', this.requestCameraRender)
 
     this.observer = new ResizeObserver(() => this.resize())
     this.observer.observe(container)
@@ -193,7 +194,15 @@ export class SceneEngine {
   }
 
   // ---- the scheduler: one loop, on demand ----------------------------------------------------------------------
+  // The lights never move, so a camera move cannot change a shadow: the shadow map is redrawn only after the
+  // scene itself changed (requestRender) or while an animation runs, not while the player orbits or zooms.
+  private shadowsDirty = true
   requestRender = () => {
+    this.shadowsDirty = true
+    this.requestCameraRender()
+  }
+
+  private requestCameraRender = () => {
     if (this.disposed || this.frame || (typeof document !== 'undefined' && document.hidden)) return
     this.frame = requestAnimationFrame(this.tick)
   }
@@ -221,6 +230,10 @@ export class SceneEngine {
     this.last = now
     for (const [key, step] of this.animations) {
       if (!step(dt)) this.animations.delete(key)
+    }
+    if (this.shadowsDirty || this.animations.size) {
+      this.renderer.shadowMap.needsUpdate = true
+      this.shadowsDirty = false
     }
     this.renderer.render(this.scene, this.camera)
     this.stats.frames += 1
@@ -288,7 +301,7 @@ export class SceneEngine {
     this.observer.disconnect()
     for (const remove of this.removers) remove()
     this.removers = []
-    this.controls.removeEventListener('change', this.requestRender)
+    this.controls.removeEventListener('change', this.requestCameraRender)
     this.controls.dispose()
     this.pickables.length = 0
     this.scene.traverse((object: any) => {
@@ -301,4 +314,67 @@ export class SceneEngine {
   }
 
   get isDisposed() { return this.disposed }
+
+  /**
+   * Shadow budget: flat things (floors, rugs, papers) and small props add a draw call each to the shadow pass but
+   * cast no shadow anyone can see, so only walls, furniture and figures keep casting. Called once after a scene
+   * is built; objects added later keep their own setting.
+   */
+  trimShadowCasters(minSize = 0.3, minHeight = 0.06) {
+    const box = new THREE.Box3()
+    const size = new THREE.Vector3()
+    let trimmed = 0
+    this.scene.updateMatrixWorld(true)
+    this.scene.traverse((object: any) => {
+      if (!object.isMesh || !object.castShadow) return
+      box.setFromObject(object).getSize(size)
+      if (Math.max(size.x, size.y, size.z) < minSize || size.y < minHeight) {
+        object.castShadow = false
+        trimmed += 1
+      }
+    })
+    return trimmed
+  }
+
+  // ---- measurement (test hook ?gfx=bench only; docs/3D_PERFORMANCE.md) --------------------------------------------
+  /** Renderer counters after one render: draw calls, triangles, live GPU objects, drawing-buffer size, GPU name. */
+  measure() {
+    this.renderer.shadowMap.needsUpdate = true
+    this.renderer.render(this.scene, this.camera)
+    const withShadowPass = this.renderer.info.render.calls
+    this.renderer.render(this.scene, this.camera) // what a camera move costs: no shadow pass
+    const gl = this.renderer.getContext()
+    const debug = gl.getExtension('WEBGL_debug_renderer_info')
+    const info = this.renderer.info
+    return {
+      calls: info.render.calls, callsWithShadowPass: withShadowPass, triangles: info.render.triangles, geometries: info.memory.geometries,
+      textures: info.memory.textures, programs: info.programs?.length ?? 0,
+      buffer: [gl.drawingBufferWidth, gl.drawingBufferHeight], pixelRatio: this.renderer.getPixelRatio(),
+      shadows: this.renderer.shadowMap.enabled, quality: this.quality,
+      gpu: debug ? gl.getParameter(debug.UNMASKED_RENDERER_WEBGL) : 'unknown',
+    }
+  }
+
+  /** Render every frame for `seconds` (the scene is otherwise on demand) and report frame-time statistics. */
+  bench(seconds = 20, shadowPassEveryFrame = false): Promise<{ frames: number, medianMs: number, p95Ms: number, fps: number }> {
+    return new Promise((resolve) => {
+      const times: number[] = []
+      let previous = 0
+      const end = performance.now() + seconds * 1000
+      const step = (now: number) => {
+        if (this.disposed) return resolve({ frames: times.length, medianMs: 0, p95Ms: 0, fps: 0 })
+        if (previous) times.push(now - previous)
+        previous = now
+        this.controls.update()
+        if (shadowPassEveryFrame) this.renderer.shadowMap.needsUpdate = true // worst case: content animating
+        this.renderer.render(this.scene, this.camera)
+        if (now < end) { requestAnimationFrame(step); return }
+        const sorted = [...times].sort((a, b) => a - b)
+        const at = (q: number) => sorted[Math.min(sorted.length - 1, Math.floor(q * sorted.length))] ?? 0
+        const round = (v: number) => Math.round(v * 100) / 100
+        resolve({ frames: times.length, medianMs: round(at(0.5)), p95Ms: round(at(0.95)), fps: round(1000 / (at(0.5) || 1)) })
+      }
+      requestAnimationFrame(step)
+    })
+  }
 }

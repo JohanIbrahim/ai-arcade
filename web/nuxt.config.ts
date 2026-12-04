@@ -36,5 +36,8 @@ export default defineNuxtConfig({
     '/**': { headers: securityHeaders },
     '/api/**': { headers: { ...securityHeaders, 'Cache-Control': 'no-store' } },
   },
+  // Ship gzip and brotli copies of the built files; the Node server sends them to browsers that accept them
+  // (three.js is about 560 KB raw, about 140 KB gzipped). Same files in start.py, Docker and the Player bundle.
+  nitro: { compressPublicAssets: { gzip: true, brotli: true } },
   typescript: { strict: true },
 })
