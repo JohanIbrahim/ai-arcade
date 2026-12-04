@@ -32,7 +32,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 WINDOWS = os.name == "nt"
 SERVICES = ("gateway", "mystery", "kitchen", "quiz")
-LAUNCHER_FILES = ("player_launcher.py", "player_settings.py", "arcade_runner.py")
+LAUNCHER_FILES = ("player_launcher.py", "player_settings.py", "arcade_runner.py", "service_boot.py")
 SKIP_DIRS = {".venv", "venv", "__pycache__", ".pytest_cache", "tests", "node_modules", ".nuxt", "data_runtime",
              "checkpoints", "logs", ".git"}
 SKIP_FILES = re.compile(r"(^|[\\/])(\.env(\..*)?|.*\.(db|sqlite3?|pem|key|log|pyc)|calls\.jsonl|"
@@ -73,11 +73,17 @@ def requirements_for_player(service, folder):
     return path
 
 
-def copy_tree(source, target):
+def copy_tree(source, target, skip_dirs=SKIP_DIRS):
     def ignore(folder, names):
         return [name for name in names
-                if name in SKIP_DIRS or SKIP_FILES.search(name)]
+                if name in skip_dirs or SKIP_FILES.search(name)]
     shutil.copytree(source, target, ignore=ignore, dirs_exist_ok=True)
+
+
+def copy_web_output(source, target):
+    """The built Nuxt server imports its own trimmed node_modules (.output/server/node_modules) at run time, so
+    that folder must ship; everything else follows the usual skip rules."""
+    copy_tree(source, target, skip_dirs=SKIP_DIRS - {"node_modules"})
 
 
 def plan(args, out):
@@ -168,7 +174,10 @@ def audit(folder):
             # Packages may ship test fixtures with these names; only our own folders matter for .jsonl.
             if relative.endswith(".jsonl") and "/_deps/" in relative:
                 continue
-            if "/_deps/" in relative and relative.endswith((".pem", ".key")) and "certifi" in relative:
+            # Packages ship public CA bundles and public keys (certifi, grpc, botocore, litellm) and
+            # .env.example templates (crewai_cli). Allowed only inside _deps and only with no private key in them.
+            if "/_deps/" in relative and (relative.endswith(".pem") or relative.endswith("/.env.example")) \
+                    and b"PRIVATE KEY" not in path.read_bytes():
                 continue
             problems.append(f"{relative} must not be in the bundle")
         if path.is_dir() and path.name in ("tests", "data_runtime", ".venv") and "/_deps/" not in f"/{relative}/" \
@@ -214,7 +223,9 @@ def build(args, out):
     shutil.copy2(shutil.which("node"), node_dir / ("node.exe" if WINDOWS else "node"))
     for folder in ("shared", "harness", *SERVICES):
         copy_tree(ROOT / folder, out / "app" / folder)
-    python = runtime_python(out / "runtime" / "python")
+    # Install with the source runtime: the copy leaves out site-packages, so it has no pip. Same version and
+    # ABI, and --target puts the packages in the bundle, so the result is the same.
+    python = runtime_python(runtime) if args.python_runtime else Path(sys.executable)
     scratch = out / "_requirements"
     scratch.mkdir()
     for service in SERVICES:
@@ -223,7 +234,7 @@ def build(args, out):
                     out / "app" / service / "_deps", "-r", requirements_for_player(service, scratch)]):
             return f"installing {service} packages failed"
     shutil.rmtree(scratch)
-    copy_tree(ROOT / "web" / ".output", out / "app" / "web" / ".output")
+    copy_web_output(ROOT / "web" / ".output", out / "app" / "web" / ".output")
     (out / "app" / "launcher").mkdir()
     for name in LAUNCHER_FILES:
         shutil.copy2(ROOT / "scripts" / name, out / "app" / "launcher" / name)

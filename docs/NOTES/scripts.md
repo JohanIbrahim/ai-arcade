@@ -40,3 +40,8 @@ the CSV and checks cost = tokens x price), git hygiene and the secret scan. FAIL
 The attack suite runs once against real service processes (fake model, SQLite, no Docker) and each attack is its
 own test. test_scripts.py checks the scanner on a scratch git repo, the report recomputation, and the runner
 settings (player mode uses memory limits and its own data folder; no uvicorn proxy headers).
+
+## PostgreSQL for developers (2026-12-04)
+- start.py database_target(): reads DATABASE_URL and returns PostgreSQL or SQLite, host, port and database name, never the password.
+- start.py check(): if DATABASE_URL points at PostgreSQL and nothing answers on that host and port, it refuses to start and says how to start the PostgreSQL service. After start it prints which database is in use.
+- Why: the developer instructions put accounts and results in a local PostgreSQL; a typo in .env should be caught before five processes start, not as a crash in the gateway log.

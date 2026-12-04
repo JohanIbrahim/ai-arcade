@@ -34,3 +34,10 @@ Python 3.12 and attaches them to the release. It runs only when you push a tag y
 Player gateway: SQLite in the data folder, memory limits (even when Redis is configured), reset off without email
 and on with it. Settings round-trip for every provider into all three frameworks' model strings. Test Key messages,
 the bundle layout, the dry run and the audit.
+
+## First full build (2026-12-04)
+- scripts/service_boot.py: starts one bundled service. It adds the service's `_deps` folder as a site folder (so `.pth` files such as pywin32's are read) and then runs uvicorn. Why: the kitchen crashed in the bundle without it. Code owns: nothing about the game, only how the process starts.
+- build_player.copy_web_output(): copies the built web pages *with* their `node_modules`, which the Nuxt server needs at run time. Why: the first build left them out and the web page could not start.
+- build_player.audit(): now accepts public certificates and `.env.example` templates that come inside third-party packages, but still fails on a private key anywhere or on our own `.env`/database/key files.
+- Packages are installed with the Python that runs the build, because the copied runtime has no pip.
+- Result: a 1.5 GB folder (Python 143 MB, apps and packages 1.4 GB) zipped for download; checked end to end on spare ports (four services, web, register, sign-in, a quiz, the leaderboard).

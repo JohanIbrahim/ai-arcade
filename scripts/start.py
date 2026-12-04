@@ -41,6 +41,15 @@ def settings_for(mode):
     return runner.read_env_names(runner.ROOT / ".env")
 
 
+def database_target(url):
+    """(kind, host, port, name) of DATABASE_URL, never the password. kind is 'PostgreSQL' or 'SQLite'."""
+    from urllib.parse import urlsplit
+    if not url or url.startswith("sqlite"):
+        return "SQLite", None, None, (url or "").split("///", 1)[-1]
+    parts = urlsplit(url)
+    return "PostgreSQL", parts.hostname or "localhost", parts.port or 5432, parts.path.lstrip("/")
+
+
 def check(mode, web, overrides):
     problems = []
     if sys.version_info < (3, 11):
@@ -59,6 +68,10 @@ def check(mode, web, overrides):
         for name in REQUIRED_FOR_REAL_MODEL:
             if not (overrides.get(name) or os.environ.get(name)) and not (name == "LLM_API_KEY" and provider == "ollama"):
                 problems.append(f"{name} is not set but LLM_PROVIDER={provider}. Add it to .env (or use fake).")
+    kind, host, port, name = database_target(overrides.get("DATABASE_URL") or os.environ.get("DATABASE_URL"))
+    if kind == "PostgreSQL" and not runner.port_in_use(port, host):
+        problems.append(f"PostgreSQL is not answering on {host}:{port}. Start it (Windows: Services > "
+                        f"postgresql-x64-<version> > Start), then try again.")
     busy = [f"{name} ({port})" for name, port in runner.PORTS.items() if runner.port_in_use(port)]
     if busy:
         problems.append("These ports are already in use: " + ", ".join(busy) +
@@ -106,6 +119,12 @@ def main(argv=None):
         runner.PID_FILE.unlink(missing_ok=True)
         return 1
     print("All services are up: gateway, mystery, kitchen, quiz, web.")
+    kind, host, port, name = database_target(env.get("DATABASE_URL"))
+    if kind == "PostgreSQL":
+        print(f"Database: PostgreSQL, database '{name}' on {host}:{port}")
+    else:
+        print(f"Database: SQLite ({name}). The developer setup uses PostgreSQL: set DATABASE_URL in .env "
+              "(see RUNNING.md, part B).")
     if env["LLM_PROVIDER"] == "fake":
         print("Using the practice model (LLM_PROVIDER=fake): free, offline, canned answers.")
     print(f"Open {runner.WEB_URL}" + ("  (or https://arcade.localhost through Caddy)" if args.https else ""))

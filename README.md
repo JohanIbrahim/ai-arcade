@@ -148,7 +148,8 @@ the quiz (several agents sharing a session, inspected with `adk web`). Say what 
 ## For developers
 
 Prerequisites: Python 3.12 (3.11 works for the gateway; the AI frameworks are tested on 3.12), Node.js 22 LTS,
-Docker (for the full stack), Git.
+PostgreSQL 16 or newer, Docker (for the full stack), Git. The full step-by-step guide, from creating the database
+to the pages to open, is [RUNNING.md](RUNNING.md).
 
 ```powershell
 git clone <your fork> ai_arcade
@@ -159,13 +160,27 @@ cd ai_arcade
 ```powershell
 python scripts/setup.py --build-web
 ```
+
+Create the database once (as the `postgres` user in `psql`), then put its address in `.env`:
+
+```sql
+CREATE ROLE arcade_dev LOGIN PASSWORD 'choose-a-password';
+CREATE DATABASE arcade_dev OWNER arcade_dev;
+```
+```powershell
+copy .env.example .env
+```
+
+In `.env`: `DATABASE_URL=postgresql+psycopg://arcade_dev:choose-a-password@localhost:5432/arcade_dev`. Then start it:
+
 ```powershell
 python scripts/start.py
 ```
 
-Open http://localhost:3100. `python scripts/stop.py` stops everything. Without a `.env` the practice model is used,
-so nothing costs money. To use a real model, copy `.env.example` to `.env` and fill in the `LLM_` settings yourself
-(never commit it).
+`start.py` checks that PostgreSQL answers and ends with `Database: PostgreSQL, database 'arcade_dev' on
+localhost:5432`; the gateway creates its tables itself. Open http://localhost:3100. `python scripts/stop.py` stops
+everything. With `LLM_PROVIDER` empty the practice model is used, so nothing costs money. To use a real model,
+fill in the `LLM_` settings in `.env` yourself (never commit it).
 
 The whole system with PostgreSQL, Redis, Mailpit and HTTPS:
 

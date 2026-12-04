@@ -30,7 +30,13 @@ python scripts/stop.py
 - `start.py` starts gateway, mystery, kitchen, quiz and web on 127.0.0.1, waits until `/api/health` shows every
   game up, and prints the address. Useful flags: `--web dev` (Nuxt hot reload), `--foreground` (Ctrl+C stops all),
   `--https` (when you run `caddy run --config Caddyfile` in front), `--mode player` (try the Player build's mode).
-- Without a `.env`: the practice model (`LLM_PROVIDER=fake`), SQLite in `data_runtime/`, in-memory limits, and
+- **Database: PostgreSQL.** Before the first start, create a login and database `arcade_dev` in your local
+  PostgreSQL and set `DATABASE_URL=postgresql+psycopg://arcade_dev:<password>@localhost:5432/arcade_dev` in `.env`
+  (step by step: [RUNNING.md](RUNNING.md), parts B2 and B3). The gateway creates its tables on start; `start.py`
+  checks that PostgreSQL answers and prints which database it uses. Game state stays in one SQLite file per game in
+  `data_runtime/`, as in Docker. If `DATABASE_URL` is empty the gateway falls back to SQLite in `data_runtime/`
+  (and says so), which is what the automated tests use.
+- Other defaults: the practice model (`LLM_PROVIDER=fake`), in-memory limits (Redis if `REDIS_URL` is set), and
   secrets generated once into `data_runtime/dev_secrets.env`. To use a real model, copy `.env.example` to `.env`
   and fill in the `LLM_` and `PRICE_` settings. `.env` is git-ignored: never commit it, never paste its values.
 - The full system, as the grader runs it: `docker compose up --build` (https://arcade.localhost or

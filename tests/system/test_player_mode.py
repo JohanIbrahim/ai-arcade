@@ -225,3 +225,28 @@ def test_audit_catches_anything_that_must_not_ship(tmp_path):
     found = " ".join(build_player.audit(tmp_path))
     for needle in (".env", "gateway.db", "player_settings.json", "keys.py", "app/tests/"):
         assert needle in found
+
+
+def test_audit_allows_public_certificates_in_packages_only(tmp_path):
+    deps = tmp_path / "app" / "quiz" / "_deps"
+    (deps / "botocore").mkdir(parents=True)
+    (deps / "botocore" / "cacert.pem").write_text("-----BEGIN CERTIFICATE-----\nAAAA\n-----END CERTIFICATE-----\n")
+    (deps / "tpl").mkdir()
+    (deps / "tpl" / ".env.example").write_text("OPENAI_API_KEY=\n")
+    assert build_player.audit(tmp_path) == []
+    (deps / "evil").mkdir()
+    (deps / "evil" / "server.pem").write_text("-----BEGIN " + "PRIVATE KEY-----\nAAAA\n")
+    (tmp_path / "app" / ".env.example").write_text("X=\n")
+    found = " ".join(build_player.audit(tmp_path))
+    assert "evil/server.pem" in found and "app/.env.example" in found
+
+
+def test_web_output_keeps_the_server_node_modules(tmp_path):
+    source = tmp_path / "src"
+    (source / "server" / "node_modules" / "vue").mkdir(parents=True)
+    (source / "server" / "node_modules" / "vue" / "index.mjs").write_text("export default {}\n")
+    (source / "server" / "index.mjs").write_text("import 'vue'\n")
+    (source / "server" / "stray.db").write_bytes(b"")
+    build_player.copy_web_output(source, tmp_path / "out")
+    assert (tmp_path / "out" / "server" / "node_modules" / "vue" / "index.mjs").exists()
+    assert not (tmp_path / "out" / "server" / "stray.db").exists()

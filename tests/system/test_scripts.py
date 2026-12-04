@@ -169,3 +169,20 @@ def test_attack_list_covers_the_brief():
     expected = {"weak_passwords", "duplicate_registration", "login_rate_limit", "jwt_tampering", "refresh_replay",
                 "cross_player", "direct_game_ports", "internal_results_forgery", "prompt_injection", "response_scan"}
     assert set(run_attacks.ATTACKS) == expected
+
+
+def test_start_reports_the_database_without_the_password(monkeypatch):
+    import start
+    target = start.database_target("postgresql+psycopg://arcade_dev:Sup3rS3cret@localhost:5432/arcade_dev")
+    assert target == ("PostgreSQL", "localhost", 5432, "arcade_dev")
+    assert "Sup3rS3cret" not in repr(target)
+    assert start.database_target("sqlite:///C:/x/gateway.db")[0] == "SQLite"
+    assert start.database_target(None)[0] == "SQLite"
+
+
+def test_start_refuses_when_postgres_is_not_answering(monkeypatch):
+    import start
+    monkeypatch.setattr(arcade_runner, "port_in_use", lambda port, host=None: False)
+    problems = start.check("developer", "built", {
+        "DATABASE_URL": "postgresql+psycopg://arcade_dev:pw@127.0.0.1:55999/arcade_dev"})
+    assert any("PostgreSQL is not answering on 127.0.0.1:55999" in p for p in problems)

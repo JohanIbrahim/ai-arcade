@@ -150,8 +150,13 @@ def commands(web="built", layout=None):
     layout = layout or Layout()
     result = []
     for name in PYTHON_SERVICES:
-        result.append((name, [str(layout.python(name)), "-m", "uvicorn", "main:app", "--no-proxy-headers",
-                              "--host", HOST, "--port", str(PORTS[name])], layout.app(name)))
+        uvicorn = ["main:app", "--no-proxy-headers", "--host", HOST, "--port", str(PORTS[name])]
+        if layout.bundle:
+            # service_boot.py reads the _deps folder's .pth files (pywin32 needs them); see that file.
+            start = [str(layout.app("launcher", "service_boot.py")), str(layout.app(name, "_deps"))]
+        else:
+            start = ["-m", "uvicorn"]
+        result.append((name, [str(layout.python(name)), *start, *uvicorn], layout.app(name)))
     node = layout.node()
     if web == "dev" and not layout.bundle:
         result.append(("web", [node, str(NUXI), "dev", "--port", str(PORTS["web"]), "--host", HOST], ROOT / "web"))
@@ -166,12 +171,12 @@ def web_env(env):
     return child
 
 
-def port_in_use(port):
+def port_in_use(port, host=None):
     import socket
 
     with socket.socket() as sock:
         sock.settimeout(0.5)
-        return sock.connect_ex((HOST, port)) == 0
+        return sock.connect_ex((host or HOST, port)) == 0
 
 
 def launch(env, log_dir, web="built", detach=True, layout=None):
