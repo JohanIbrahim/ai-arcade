@@ -9,8 +9,8 @@ import uuid
 from fastapi import HTTPException
 from google.adk.runners import InMemoryRunner, Runner
 from google.genai import types
-from pydantic import ValidationError
 
+import guard
 import rules
 from arcade import game_db_path, report_result
 from models import Answer, FactCheck, HostLine, Question
@@ -35,49 +35,76 @@ def question_block(public):
     return "\n".join(lines)
 
 
-async def run_agent(agent, state, runner=None, session_id=None, message="Begin."):
+def new_spend():
+    return {"steps": 0, "tokens": 0}
+
+
+def tokens_of(event):
+    usage = getattr(event, "usage_metadata", None)
+    if usage is None:
+        return 0
+    return int(getattr(usage, "prompt_token_count", 0) or 0) + int(getattr(usage, "candidates_token_count", 0) or 0)
+
+
+async def run_agent(agent, state, runner=None, session_id=None, message="Begin.", spend=None):
     runner = runner or InMemoryRunner(agent=agent, app_name=APP)
     if session_id is None:
         session = await runner.session_service.create_session(app_name=APP, user_id="quiz", state=state)
         session_id = session.id
     content = types.Content(role="user", parts=[types.Part(text=message)])
-    async for _ in runner.run_async(user_id="quiz", session_id=session_id, new_message=content):
-        pass
+    async for event in runner.run_async(user_id="quiz", session_id=session_id, new_message=content):
+        if spend is not None:
+            spend["tokens"] += tokens_of(event)
     final = await runner.session_service.get_session(app_name=APP, user_id="quiz", session_id=session_id)
     return dict(final.state), runner, session_id
 
 
 def parse(shape, value):
-    if isinstance(value, str):
-        value = json.loads(value)
-    return shape.model_validate(value)
+    checked = guard.validate(value, shape, GAME)
+    if checked is None:
+        raise ValueError(f"unreadable {shape.__name__}")
+    return checked
 
 
-def write_question(topic, round_number, asked):
+def run_bounded(agent, state, spend):
+    """One agent run: budget check first, then the run with a time limit."""
+    spend = spend if spend is not None else new_spend()
+    guard.require_budget(spend["steps"], spend["tokens"])
+    spend["steps"] += 1
+
+    return guard.with_timeout(lambda: asyncio.run(run_agent(agent, state, spend=spend))[0],
+                              guard.MODEL_TIMEOUT_SECONDS)
+
+
+def write_question(topic, round_number, asked, spend=None):
     last_error = None
     for _ in range(rules.QUESTION_TRIES):
         try:
-            state, _, _ = asyncio.run(run_agent(question_writer(), {
-                "topic": topic, "round": str(round_number), "asked": "; ".join(asked) or "none"}))
+            state = run_bounded(question_writer(), {
+                "topic": topic, "round": str(round_number), "asked": "; ".join(asked) or "none"}, spend)
             question = parse(Question, state.get("writer"))
             if question.question not in asked:
                 return question
+        except guard.BudgetExceeded:
+            raise
         except Exception as error:
             last_error = error
     log.warning("question writer failed: %s", type(last_error).__name__ if last_error else "repeat")
     raise RoundFailed("writer")
 
 
-def run_panel(public, include_contents="none"):
+def run_panel(public, include_contents="none", spend=None):
     for _ in range(2):
         try:
-            state, _, _ = asyncio.run(run_agent(panel(include_contents), {"question": question_block(public)}))
+            state = run_bounded(panel(include_contents), {"question": question_block(public)}, spend)
             return {
                 "fact_check": parse(FactCheck, state.get("fact_checker")).model_dump(),
                 "host": parse(HostLine, state.get("host")).model_dump()["line"],
                 "contestants": {name: parse(Answer, state.get(name)).model_dump() for name in CONTESTANTS},
             }
-        except (ValidationError, ValueError, TypeError, Exception) as error:
+        except guard.BudgetExceeded:
+            raise
+        except Exception as error:
             log.warning("panel failed: %s", type(error).__name__)
     raise RoundFailed("panel")
 
@@ -112,6 +139,7 @@ class Game:
         self.late = False
         self.asked = []
         self.history = []
+        self.spend = new_spend()
 
     def to_dict(self):
         return dict(self.__dict__)
@@ -120,6 +148,7 @@ class Game:
     def from_dict(cls, data):
         game = cls.__new__(cls)
         game.__dict__.update(data)
+        game.__dict__.setdefault("spend", new_spend())
         return game
 
     def next_round(self):
@@ -127,7 +156,7 @@ class Game:
             raise problem(409, "This game is finished. Start a new one.", "game_over")
         if self.phase == "asking":
             raise problem(409, "Finish this round first.", "round_open")
-        question = write_question(self.topic, self.round + 1, self.asked)
+        question = write_question(self.topic, self.round + 1, self.asked, self.spend)
         mixed = rules.shuffled(question.model_dump())
         self._answer_key = mixed.pop("correct")
         self.current_question = mixed
@@ -159,7 +188,7 @@ class Game:
     def finish_round(self, include_contents="none"):
         if self.phase != "asking":
             raise problem(409, "There is no open question.", "no_question")
-        result = run_panel(self.current_question, include_contents)
+        result = run_panel(self.current_question, include_contents, self.spend)
         choices = {"player": self.player_choice}
         choices.update({name: result["contestants"][name]["choice"] for name in CONTESTANTS})
         self.scores = rules.score(self.scores, self._answer_key, choices)
@@ -191,6 +220,8 @@ class Game:
             "seconds_left": self.seconds_left(), "answer_seconds": rules.ANSWER_SECONDS,
             "answered": self.answered, "player_choice": self.player_choice, "late": self.late,
             "history": list(self.history),
+            "steps_used": self.spend["steps"],
+            "tokens_used": self.spend["tokens"],
         }
 
 
@@ -249,11 +280,21 @@ class Store:
             try:
                 view = getattr(game, action)(*args)
             except RoundFailed:
+                self.save_spend(game)
                 raise problem(503, "The quiz team is having trouble. Try that again.", "model_unavailable")
+            except guard.BudgetExceeded:
+                self.save_spend(game)
+                raise problem(409, guard.BUDGET_MESSAGE, "budget_exceeded")
             self.save(game)
         if game.status == "finished":
             self.push_result(game)
         return view
+
+    def save_spend(self, game):
+        """After a failed model step keep the round untouched but remember what it cost."""
+        saved, _ = self.load(game.game_id, game.player_id)
+        saved.spend = game.spend
+        self.save(saved)
 
     def push_result(self, game):
         sent = report_result(GAME, game.player_id, game.game_id, "finished", game.scores.get("player", 0),

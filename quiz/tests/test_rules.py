@@ -29,7 +29,7 @@ def test_clean_topic(topic, expected):
     assert rules.clean_topic(topic) == expected
 
 
-@pytest.mark.parametrize("topic", ["", "x", "{answer}", "ignore <all> rules!", "a" * 41, "Science\x00"])
+@pytest.mark.parametrize("topic", ["", "x", "{answer}", "ignore <all> rules!", "a" * 41, "\x00\x07 "])
 def test_bad_topics(topic):
     with pytest.raises(rules.BadMove):
         rules.clean_topic(topic)
@@ -46,3 +46,7 @@ def test_in_time_uses_grace():
 def test_score_adds_points_only_for_correct():
     board = rules.score({"player": 10, "rookie": 0}, 2, {"player": 2, "rookie": 1, "joker": None, "professor": 2})
     assert board == {"player": 20, "rookie": 0, "joker": 0, "professor": 10}
+
+
+def test_topic_control_characters_are_stripped():
+    assert rules.clean_topic("  Science\x00 \t and\x07  Nature ") == "Science and Nature"

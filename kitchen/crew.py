@@ -1,7 +1,9 @@
 import time
+from contextvars import ContextVar
 
 from crewai import Agent, Crew, Process, Task
 
+import guard
 import llm
 import recorder
 from models import Nutrition, PantryReport, Recipe, Verdict
@@ -9,6 +11,20 @@ from models import Nutrition, PantryReport, Recipe, Verdict
 
 class BadDish(RuntimeError):
     pass
+
+
+budget = ContextVar("kitchen_budget", default=None)
+
+
+def new_budget():
+    return {"steps": 0, "tokens": 0}
+
+
+def output_of(job, shape):
+    output = job.output
+    if output is None:
+        return None
+    return guard.validate(output.pydantic if output.pydantic is not None else output.raw, shape, llm.GAME)
 
 
 def agent(role, goal, backstory):
@@ -37,20 +53,28 @@ def run(tasks, shapes, tries=2, step="crew"):
     started = time.time()
     total = {"input_tokens": 0, "output_tokens": 0}
     token = llm.fake_usage_total.set(total)
+    spend = budget.get()
     try:
         for attempt in range(tries):
+            if spend is not None:
+                guard.require_budget(spend["steps"], spend["tokens"] + total["input_tokens"] + total["output_tokens"])
+                spend["steps"] += 1
             crew = Crew(agents=[t.agent for t in tasks], tasks=tasks, process=Process.sequential, verbose=False)
             try:
-                crew.kickoff()
-                results = [t.output.pydantic if t.output else None for t in tasks]
+                guard.with_timeout(crew.kickoff, guard.MODEL_TIMEOUT_SECONDS)
+                results = [output_of(t, shape) for t, shape in zip(tasks, shapes)]
                 if all(isinstance(result, shape) for result, shape in zip(results, shapes)):
                     usage = usage_of(crew, total)
                     recorder.record(llm.GAME, step, started, usage["input_tokens"], usage["output_tokens"],
                                     llm.model_name(), retries=attempt)
+                    if spend is not None:
+                        spend["tokens"] += usage["input_tokens"] + usage["output_tokens"]
                     return results
             except Exception:
                 pass
         usage = usage_of(None, total)
+        if spend is not None:
+            spend["tokens"] += usage["input_tokens"] + usage["output_tokens"]
         recorder.record(llm.GAME, step, started, usage["input_tokens"], usage["output_tokens"], llm.model_name(),
                         outcome="error", retries=tries - 1)
         raise BadDish(f"The {step} step did not give a usable answer.")

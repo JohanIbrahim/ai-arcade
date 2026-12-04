@@ -114,9 +114,11 @@ class CookingFlow(Flow[CookState]):
 
 def run_order(ingredients, allergies, servings, progress=None):
     quiet = set_suppress_console_output(True)
+    spend = crew.budget.set(crew.new_budget())
     try:
         return _run(ingredients, allergies, servings, progress)
     finally:
+        crew.budget.reset(spend)
         reset_suppress_console_output(quiet)
 
 

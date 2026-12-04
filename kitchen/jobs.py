@@ -9,6 +9,7 @@ import uuid
 from fastapi import HTTPException
 
 import flow
+import guard
 import rules
 from arcade import game_db_path, report_result
 
@@ -101,10 +102,20 @@ class Jobs:
 
         try:
             state = flow.run_order(request["ingredients"], request["allergies"], request["servings"], progress)
+        except guard.BudgetExceeded:
+            log.warning("kitchen job stopped: budget_exceeded")
+            self.save(job_id, status="failed", stage="failed",
+                      result={"reason": guard.BUDGET_MESSAGE, "code": "budget_exceeded"})
+            return
         except Exception as error:
+            if isinstance(error.__cause__ or error.__context__, guard.BudgetExceeded):
+                self.save(job_id, status="failed", stage="failed",
+                          result={"reason": guard.BUDGET_MESSAGE, "code": "budget_exceeded"})
+                return
             log.warning("kitchen job failed: %s", type(error).__name__)
             self.save(job_id, status="failed", stage="failed",
-                      result={"reason": "The kitchen had a problem and nothing was served. Try again."})
+                      result={"reason": "The kitchen had a problem and nothing was served. Try again.",
+                              "code": "model_unavailable"})
             return
         result = summary(state)
         status = "served" if state.outcome == "served" else "refused"

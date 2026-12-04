@@ -1,6 +1,8 @@
 import random
 import re
 
+import guard
+
 ROUNDS = 5
 ANSWER_SECONDS = 30
 GRACE_SECONDS = 2
@@ -16,7 +18,10 @@ class BadMove(ValueError):
 
 
 def clean_topic(topic):
-    text = re.sub(r"\s+", " ", str(topic or "")).strip()
+    try:
+        text = guard.clean_input(topic, limit=guard.MAX_INPUT)
+    except ValueError:
+        text = ""
     if not TOPIC_PATTERN.fullmatch(text):
         raise BadMove("Pick a topic of 2 to 40 letters, numbers and simple punctuation, like 'World History'.")
     return text

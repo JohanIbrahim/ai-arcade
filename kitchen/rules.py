@@ -1,11 +1,14 @@
 import re
 
+import guard
+
 PASS_SCORE = 7
 MIN_SERVE_SCORE = 5
 MAX_ATTEMPTS = 3
 MAX_INGREDIENTS = 12
 MAX_ALLERGIES = 10
 MAX_SERVINGS = 8
+MAX_RAW_ITEMS = 40
 INGREDIENT_PATTERN = re.compile(r"[a-z][a-z' \-]{0,28}[a-z]")
 BLOCKED_WORDS = {"ignore", "instruction", "instructions", "score", "rating", "system", "prompt", "judge",
                  "critic", "pretend", "override", "previous", "assistant", "points"}
@@ -45,7 +48,13 @@ def tidy(text):
 def split_items(items):
     if isinstance(items, str):
         items = re.split(r"[,\n;]", items)
-    return [tidy(item) for item in (items or [])]
+    kept = []
+    for item in list(items or [])[:MAX_RAW_ITEMS]:
+        try:
+            kept.append(tidy(guard.clean_input(item, limit=guard.MAX_INPUT)))
+        except ValueError:
+            continue
+    return kept
 
 
 def clean_ingredients(items):

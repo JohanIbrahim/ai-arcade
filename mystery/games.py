@@ -1,5 +1,4 @@
 import json
-import re
 import sqlite3
 import threading
 import time
@@ -10,12 +9,12 @@ from langgraph.checkpoint.sqlite import SqliteSaver
 from langgraph.types import Command
 
 import case
+import guard
 import llm
 from arcade import game_db_path, report_result
 from graph import build_graph
 
 GAME = "mystery"
-CONTROL_CHARACTERS = re.compile(r"[\x00-\x08\x0b-\x1f\x7f]")
 FINISHED = ("won", "lost")
 
 
@@ -24,8 +23,9 @@ def problem(status, message, code):
 
 
 def clean_text(text, limit=case.MAX_QUESTION_LENGTH):
-    cleaned = re.sub(r"\s+", " ", CONTROL_CHARACTERS.sub("", text or "")).strip()
-    if not cleaned:
+    try:
+        cleaned = guard.clean_input(text or "", limit=limit + 1)
+    except ValueError:
         raise problem(400, "Type a question first.", "empty_input")
     if len(cleaned) > limit:
         raise problem(400, f"Keep it under {limit} characters.", "too_long")
@@ -116,6 +116,8 @@ class Games:
             "questions_used": used,
             "questions_left": max(0, case.MAX_QUESTIONS - used),
             "tokens_used": values.get("tokens_used", 0),
+            "steps_used": values.get("steps_used", 0),
+            "steps_left": max(0, guard.MAX_STEPS - values.get("steps_used", 0)),
             "status": meta["status"],
             "pending": pending,
         }
@@ -128,6 +130,10 @@ class Games:
         if meta["status"] != "confirming" and turn["action"] == "confirm":
             raise problem(409, "There is no accusation to confirm.", "nothing_to_confirm")
         action = turn["action"]
+        if action in ("ask", "files"):
+            values, _ = self.snapshot(meta["game_id"])
+            if not guard.within_budget(values.get("steps_used", 0), values.get("tokens_used", 0)):
+                raise problem(409, guard.BUDGET_MESSAGE, "budget_exceeded")
         if action == "ask":
             if turn.get("suspect") not in case.SUSPECTS:
                 raise problem(400, "Pick one of the suspects.", "bad_suspect")

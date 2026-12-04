@@ -1,6 +1,7 @@
 import time
 from functools import lru_cache
 
+import guard
 import recorder
 from arcade import is_fake, llm_settings, setting
 from fake_model import fake_reply, fake_usage
@@ -41,8 +42,12 @@ def chat_model(provider, model, api_key, base_url, timeout, retries):
 def real_model():
     settings = llm_settings()
     return chat_model(provider_name(settings["LLM_PROVIDER"]), settings["LLM_MODEL"], settings["LLM_API_KEY"],
-                      settings["LLM_BASE_URL"], float(setting("LLM_TIMEOUT_SECONDS", "30")),
+                      settings["LLM_BASE_URL"], timeout_seconds(),
                       int(setting("LLM_MAX_RETRIES", "2")))
+
+
+def timeout_seconds():
+    return min(float(setting("LLM_TIMEOUT_SECONDS", "30")), guard.MODEL_TIMEOUT_SECONDS)
 
 
 def fake_prompt(system, user):
@@ -85,6 +90,8 @@ def stream(step, system, user):
 
             full = None
             for chunk in real_model().stream([SystemMessage(system), HumanMessage(user)]):
+                if time.time() - started > guard.MODEL_TIMEOUT_SECONDS:
+                    raise guard.ModelTimeout("stream took too long")
                 full = chunk if full is None else full + chunk
                 piece = text_of(chunk)
                 if piece:
