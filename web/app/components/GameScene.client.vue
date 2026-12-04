@@ -18,6 +18,7 @@ const emit = defineEmits<{ pick: [pick: PickData], hover: [pick: PickData | null
 const INIT_TIMEOUT_MS = 10000
 const LOADERS: Record<string, () => Promise<{ default: SceneModule }>> = {
   mystery: () => import('~/scene/mystery'),
+  kitchen: () => import('~/scene/kitchen'),
 }
 
 const box = ref<HTMLElement | null>(null)
