@@ -14,6 +14,9 @@ what is safe to eat, and every score.
 
 ## For players
 
+Step-by-step Windows (CMD) instructions for every way to run the arcade, including the practice model
+that needs no key, are in [docs/RUN_GUIDE_WINDOWS.md](docs/RUN_GUIDE_WINDOWS.md).
+
 You need nothing else installed: no Python, Node or Docker. You do need an API key from an AI provider (or a
 model running on your own computer with Ollama), because the games call a real AI model.
 
@@ -185,7 +188,8 @@ the quiz (several agents sharing a session, inspected with `adk web`). Say what 
 
 Prerequisites: Python 3.12 (3.11 works for the gateway; the AI frameworks are tested on 3.12), Node.js 22 LTS,
 PostgreSQL 16 or newer, Docker (for the full stack), Git. The full step-by-step guide, from creating the database
-to the pages to open, is [RUNNING.md](RUNNING.md).
+to the pages to open, is [RUNNING.md](RUNNING.md). For Command Prompt on Windows, including a manual start with one
+window per service, see [docs/RUN_GUIDE_WINDOWS.md](docs/RUN_GUIDE_WINDOWS.md).
 
 ```powershell
 git clone <your fork> ai_arcade
