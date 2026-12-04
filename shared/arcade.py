@@ -74,3 +74,22 @@ def report_result(game, player_id, game_ref, outcome, points, effort):
         if attempt < RESULT_TRIES - 1:
             time.sleep(0.2 * (attempt + 1))
     return False
+
+
+def data_dir():
+    folder = Path(setting("ARCADE_DATA_DIR", str(ROOT / "data_runtime")))
+    folder.mkdir(parents=True, exist_ok=True)
+    return folder
+
+
+def game_db_path(game):
+    url = setting("GAMES_DATABASE_URL", "")
+    if url.startswith("sqlite:///"):
+        path = Path(url[len("sqlite:///"):])
+        path.parent.mkdir(parents=True, exist_ok=True)
+        return path
+    return data_dir() / f"{game}.db"
+
+
+def bind_host():
+    return setting("ARCADE_BIND_HOST", "127.0.0.1")

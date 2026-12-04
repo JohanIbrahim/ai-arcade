@@ -1,5 +1,6 @@
 import json
 import os
+import re
 import threading
 from contextlib import contextmanager
 
@@ -15,17 +16,33 @@ class FakeTimeout(TimeoutError):
 LEAK_PREFIXES = ("SECRET:", "KEY:", "SOLUTION:")
 
 
+def _line(prompt, pattern, default):
+    found = re.search(pattern, prompt)
+    return found.group(1).strip() if found else default
+
+
 def _suspect(prompt):
+    name = _line(prompt, r"You are ([^,\n]+),", "the suspect")
+    alibi = _line(prompt, r"Your alibi: (.+)", "I was elsewhere all evening.")
     if "confess" in prompt.lower():
-        return "Confess? To what, Inspector? I was in the library with my book all evening, and the clock will tell you so."
-    return "I was in the library until the clock struck eleven. I heard footsteps in the hall, but I did not see whose."
+        return (f"Confess? I am {name}, Inspector, and I will confess to nothing but a poor night's sleep. "
+                f"{alibi}")
+    return f"{alibi} I heard footsteps in the hall around half past eleven, but I did not see whose."
+
+
+def _consult(prompt):
+    passages = [line for line in prompt.splitlines() if line.startswith("[")]
+    if not passages:
+        return "The files are silent on that point."
+    first = passages[0].split("] ", 1)[-1]
+    return "According to the files: " + first.split(". ")[0].rstrip(".") + "."
 
 
 FAKE_ANSWERS = {
     "mystery": {
         "suspect": _suspect,
         "atmosphere": "Rain taps on the tall windows. Somewhere upstairs a floorboard creaks, then falls silent.",
-        "consult": "The police notes mention a muddy boot print by the conservatory door and a torn page from the guest book.",
+        "consult": _consult,
         "default": "The mansion is quiet. Nobody answers.",
     },
     "kitchen": {

@@ -1,0 +1,50 @@
+{
+  "title": "Midnight at Ravensworth Manor",
+  "intro": "At the stroke of midnight Lord Edmund Ravensworth was found dead in his study, slumped over his desk. Five people were in the house. The storm has cut the road. You have until dawn.",
+  "victim": "Lord Edmund Ravensworth",
+  "suspects": [
+    {"id": "s1", "name": "Margaret Hale", "role": "Housekeeper of twenty years",
+     "voice": "brisk, proper, a little sharp, calls the detective 'Inspector'",
+     "alibi": "Locking up the kitchen and the wine cellar between eleven and midnight.",
+     "knows": ["Lord Ravensworth asked for his brandy decanter to be refilled at ten.", "She heard raised voices in the study around half past eleven: one was the doctor's."],
+     "hides": ["She has been quietly selling old silver from the pantry to pay her sister's rent."]},
+    {"id": "s2", "name": "Dr. Julian Crane", "role": "The family physician, staying the night because of the storm",
+     "voice": "smooth, calm, precise, uses medical words when nervous",
+     "alibi": "Reading in his guest room from eleven until he heard the scream.",
+     "knows": ["Lord Ravensworth had a weak heart and took a sleeping draught some nights.", "The gardener argued with Lord Ravensworth that afternoon."],
+     "hides": ["He owes Lord Ravensworth a large sum of money and was told that evening that the debt would be called in.", "He went down to the study at half past eleven."]},
+    {"id": "s3", "name": "Celia Ravensworth", "role": "The victim's niece and heir",
+     "voice": "dramatic, quick-witted, careless with secrets about others",
+     "alibi": "Playing patience alone in the library until midnight.",
+     "knows": ["Her uncle was changing his will.", "She saw a light moving in the conservatory after eleven."],
+     "hides": ["She had already spent much of her expected inheritance."]},
+    {"id": "s4", "name": "Thomas Whitlock", "role": "Gardener, lives in the lodge",
+     "voice": "slow, plain-spoken, defensive about his work",
+     "alibi": "Checking the glasshouse windows in the storm, then back to the lodge.",
+     "knows": ["Someone had been in the conservatory: a fern pot was moved.", "His muddy boots were left by the conservatory door."],
+     "hides": ["Lord Ravensworth had dismissed him that afternoon after a quarrel over wages."]},
+    {"id": "s5", "name": "Victor Lyle", "role": "Lord Ravensworth's business partner",
+     "voice": "loud, charming, impatient, talks about money",
+     "alibi": "Smoking on the terrace and then in the billiard room.",
+     "knows": ["The company was close to a profitable sale that needed Lord Ravensworth's signature.", "The doctor looked pale at dinner."],
+     "hides": ["He had forged Lord Ravensworth's signature on one contract last year."]}
+  ],
+  "rooms": [
+    {"id": "r1", "name": "Study", "clues": [
+      {"id": "c1", "text": "A brandy glass on the desk, with a faint bitter smell that is not brandy."},
+      {"id": "c2", "text": "A page torn from the appointment diary: only the words 'Crane - settle tonight' remain on the stub."}]},
+    {"id": "r2", "name": "Conservatory", "clues": [
+      {"id": "c3", "text": "An empty brown medicine bottle labelled 'Laudanum' pushed deep into a fern pot."},
+      {"id": "c6", "text": "Muddy boot prints by the outside door, leading in but not further than the mat."}]},
+    {"id": "r3", "name": "Library", "clues": [
+      {"id": "c4", "text": "A letter in Lord Ravensworth's hand: 'Your debt is due on Friday. I will not wait again.' The envelope is addressed to a doctor."}]},
+    {"id": "r4", "name": "Wine Cellar", "clues": [
+      {"id": "c5", "text": "The brandy decanter's stopper has been wiped clean of fingerprints, though the shelf around it is dusty."}]}
+  ],
+  "weapons": [
+    {"id": "w1", "name": "Brass candlestick"},
+    {"id": "w2", "name": "Silver letter opener"},
+    {"id": "w3", "name": "Laudanum in the brandy"},
+    {"id": "w4", "name": "Garden shears"}
+  ]
+}
