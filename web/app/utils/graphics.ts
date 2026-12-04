@@ -1,15 +1,14 @@
-// Graphics preferences: which view, how much graphics work, motion and sound. Not sensitive; kept in localStorage.
+// Graphics preferences: how much graphics work, motion, sound and fullscreen. Not sensitive; kept in localStorage.
 // Pure functions here so they can be tested without a browser; useGraphics() wires them to the page.
-export type GameView = '3d' | 'classic'
 export type Quality = 'low' | 'medium' | 'high'
 export type Motion = 'auto' | 'reduce' | 'full'
 
 /** fullscreen is the player's saved wish, not the actual mode: a browser only allows fullscreen from a click. */
-export interface GraphicsPrefs { view: GameView, quality: Quality, motion: Motion, sound: boolean, fullscreen: boolean }
+export interface GraphicsPrefs { quality: Quality, motion: Motion, sound: boolean, fullscreen: boolean }
 
 export const GRAPHICS_KEY = 'arcade.graphics'
-// 3D is the default since Prompt 19; Classic is one click away and the automatic fallback. Windowed by default.
-export const DEFAULT_PREFS: GraphicsPrefs = { view: '3d', quality: 'medium', motion: 'auto', sound: false, fullscreen: false }
+// Every game is played in 3D (there is no Classic view since the redesign). Windowed by default.
+export const DEFAULT_PREFS: GraphicsPrefs = { quality: 'medium', motion: 'auto', sound: false, fullscreen: false }
 
 export interface QualityPreset { pixelRatio: number, maxPixels: number, antialias: boolean, shadows: boolean,
   shadowMapSize: number }
@@ -30,7 +29,6 @@ export function parsePrefs(raw: string | null | undefined): GraphicsPrefs {
   try { data = raw ? JSON.parse(raw) : {} } catch { data = {} }
   if (!data || typeof data !== 'object') data = {}
   return {
-    view: pick(data.view, ['3d', 'classic'] as const, DEFAULT_PREFS.view),
     quality: pick(data.quality, ['low', 'medium', 'high'] as const, DEFAULT_PREFS.quality),
     motion: pick(data.motion, ['auto', 'reduce', 'full'] as const, DEFAULT_PREFS.motion),
     sound: data.sound === true,

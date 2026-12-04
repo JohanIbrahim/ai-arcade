@@ -1,12 +1,16 @@
 // The player's graphics preferences for every game page, shared app-wide (one copy in useState).
 // Defaults are used until the browser's saved choice is read on mount, so the first paint never depends on
 // localStorage. Changing a preference never touches game state: the game controllers live elsewhere.
+//
+// There is one interface: the 3D stage with its HTML panel. If graphics fail (no WebGL 2, renderer error, lost
+// context, a scene that never finishes loading), `failure` holds the reason; the game shell shows it with Retry
+// inside the stage, and the HTML panel keeps working. Retry only rebuilds the scene: the game is untouched.
 export function useGraphics() {
   const prefs = useState<GraphicsPrefs>('graphics-prefs', () => ({ ...DEFAULT_PREFS }))
   const loaded = useState<boolean>('graphics-loaded', () => false)
   const systemReduced = useState<boolean>('graphics-system-reduced', () => false)
-  // Why 3D is off right now, when it was switched off for the player (unsupported, failed, context lost).
-  const fallbackReason = useState<string>('graphics-fallback', () => '')
+  const failure = useState<string>('graphics-failure', () => '')
+  const attempt = useState<number>('graphics-attempt', () => 0) // bump to rebuild the scene
 
   if (import.meta.client && !loaded.value) {
     loaded.value = true
@@ -22,15 +26,14 @@ export function useGraphics() {
   }
 
   const reducedMotion = computed(() => wantsReducedMotion(prefs.value.motion, systemReduced.value))
-  const show3d = computed(() => prefs.value.view === '3d' && !fallbackReason.value)
 
-  function useClassic(reason: string) {
-    fallbackReason.value = reason
+  function reportFailure(reason: string) {
+    failure.value = reason
   }
-  function retry3d() {
-    fallbackReason.value = ''
-    prefs.value.view = '3d'
+  function retry() {
+    failure.value = ''
+    attempt.value += 1
   }
 
-  return { prefs, reducedMotion, show3d, fallbackReason, useClassic, retry3d }
+  return { prefs, reducedMotion, failure, attempt, reportFailure, retry }
 }

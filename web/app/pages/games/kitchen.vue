@@ -1,10 +1,11 @@
 <script setup lang="ts">
-// Fridge Wars. One controller (useKitchen) drives both views: the 3D kitchen and the Classic panels show the same
+// Fridge Wars. One controller (useKitchen) drives the 3D stage and the HTML panel: both show the same
 // ingredient list and the same job. The scene only edits the local ingredient list or moves focus; Cook is the
 // one button that sends an order. Everything the service decides (usable ingredients, allergy refusal, score,
 // retries, served or refused) is shown from its reply, never worked out here.
 const { order, busy, cooking, uncertain, stalled, resume, checkAgain, submit, clear } = useKitchen()
-const { prefs, reducedMotion, show3d, useClassic } = useGraphics()
+const { prefs, reducedMotion, failure, reportFailure } = useGraphics()
+watch(failure, (now) => { if (now) sceneReady.value = false })
 const items = useState<string[]>('kitchen-items', () => [])
 const entry = ref('')
 const allergies = useState<string[]>('kitchen-allergies', () => [])
@@ -23,7 +24,6 @@ const FINAL = ['served', 'refused', 'failed']
 
 onMounted(resume) // GET only: never creates an order
 watch(() => order.value?.status, (now) => { if (now === 'served' || now === 'refused') setTimeout(() => board.value?.load(), 800) })
-watch(show3d, (on) => { if (!on) sceneReady.value = false })
 
 const finished = computed(() => !!order.value && FINAL.includes(order.value.status))
 const setAside = computed(() => {
@@ -85,7 +85,7 @@ function onPick(pick: { kind: string, id: string }) {
 }
 function onSceneFailed(reason: string) {
   sceneReady.value = false
-  useClassic(reason)
+  reportFailure(reason)
 }
 function stageClass(stage: string) {
   if (!order.value) return ''
@@ -103,21 +103,23 @@ function stageClass(stage: string) {
 </script>
 
 <template>
-  <GameFrame>
-    <div class="row spread">
-      <NuxtLink to="/">← Back to games</NuxtLink>
-      <NuxtLink to="/games/kitchen/leaderboard">Full leaderboard</NuxtLink>
-    </div>
-    <h1 style="margin-top:.6rem">Fridge Wars</h1>
-    <ViewControls :can-reset="sceneReady" @reset="scene?.resetCamera()" />
-    <div class="game-layout">
-      <section class="stack">
-        <div v-if="show3d" class="stack">
-          <GameScene ref="scene" game="kitchen" :state="order" :focus="focus" :quality="prefs.quality"
-                     :reduced-motion="reducedMotion" label="The kitchen: fridge and pantry, ingredient tray, preparation counter, stove, plating and judging table"
-                     :hint="sceneReady ? sceneHint : ''" @hover="hovered = $event"
-                     @pick="onPick" @ready="sceneReady = true" @failed="onSceneFailed" />
-        </div>
+  <GameShell game="kitchen" title="Fridge Wars" :can-reset="sceneReady" @reset="scene?.resetCamera()">
+    <template #hud>
+      <span v-if="!order" class="badge">{{ items.length }}/{{ MAX }} ingredients</span>
+      <template v-else>
+        <span :class="['badge', order.status === 'served' ? 'good' : ['refused', 'failed'].includes(order.status) ? 'bad' : '']">
+          {{ finished ? order.status : order.stage === 'queued' ? 'getting ready' : order.stage }}</span>
+        <span v-if="order.attempt" class="badge">Attempt {{ order.attempt }}</span>
+        <span v-if="order.served" class="badge good">Critic {{ order.served.verdict?.score }}/10</span>
+      </template>
+    </template>
+    <template #stage>
+      <GameScene ref="scene" game="kitchen" :state="order" :focus="focus" :quality="prefs.quality"
+                 :reduced-motion="reducedMotion" label="The kitchen: fridge and pantry, ingredient tray, preparation counter, stove, plating and judging table"
+                 :hint="sceneReady ? sceneHint : ''" @hover="hovered = $event"
+                 @pick="onPick" @ready="sceneReady = true" @failed="onSceneFailed" />
+    </template>
+    <template #panel>
 
         <form v-if="!order" class="card" @submit.prevent="cook">
           <h2>What is in your fridge?</h2>
@@ -210,16 +212,13 @@ function stageClass(stage: string) {
             </table>
           </div>
         </div>
-      </section>
-      <aside class="stack">
         <div class="card small">
           <h3>How it works</h3>
           <p>The critic scores 1 to 10. Seven or more is served. Below that the chef gets the critic's note and tries again, at most twice.</p>
           <p class="muted">Allergies are checked by code, not by the AI: a dish holding one of yours is never served.</p>
-          <p v-if="show3d" class="muted">In 3D: click pantry items in the fridge to put them on the tray (click again to take them back). The stations light up as the kitchen really works through your order.</p>
+          <p class="muted">In 3D: click pantry items in the fridge to put them on the tray (click again to take them back). The stations light up as the kitchen really works through your order.</p>
         </div>
         <div class="card"><LeaderboardTable ref="board" game="kitchen" compact /></div>
-      </aside>
-    </div>
-  </GameFrame>
+    </template>
+  </GameShell>
 </template>

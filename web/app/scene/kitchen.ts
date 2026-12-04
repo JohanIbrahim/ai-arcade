@@ -323,7 +323,7 @@ function build(engine: SceneEngine, state: any, focus: KitchenFocus) {
 
 const scene: SceneModule<any, KitchenFocus> = {
   background: 0x2a2220,
-  camera: { position: [0.2, 8.2, 10.6], target: [0.2, 0.9, -1.0], fov: 40, minDistance: 6, maxDistance: 18,
+  camera: { position: [0.2, 8.2, 10.6], target: [0.2, 0.9, -1.0], fov: 40, wideAspect: 1.75, minDistance: 6, maxDistance: 18,
     minPolar: 0.5, maxPolar: 1.3, azimuthRange: 0.7 },
   create: build,
 }

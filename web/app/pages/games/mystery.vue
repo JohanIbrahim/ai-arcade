@@ -1,9 +1,10 @@
 <script setup lang="ts">
-// Midnight Mansion. One controller (useMystery) drives both views: the 3D manor and the Classic panels show the
+// Midnight Mansion. One controller (useMystery) drives the 3D stage and the HTML panel: both show the
 // same public state and send the same commands. The scene only changes what is SELECTED; every command (ask,
 // search, files, accuse, confirm) is an explicit button press or form submit in the HTML below.
 const { game, busy, pending, streaming, streamingFor, resume, start, ask, search, files, accuse, confirm, forget } = useMystery()
-const { prefs, reducedMotion, show3d, useClassic } = useGraphics()
+const { prefs, reducedMotion, failure, reportFailure } = useGraphics()
+watch(failure, (now) => { if (now) sceneReady.value = false })
 const suspect = ref('s1')
 const room = ref('')
 const desk = ref(false)
@@ -158,29 +159,39 @@ function onPick(target: { kind: string, id: string }) {
     filesBox.value?.focus({ preventScroll: true })
   }
 }
-watch(show3d, (on) => { if (!on) sceneReady.value = false })
 function onSceneFailed(reason: string) {
   sceneReady.value = false
-  useClassic(reason)
+  reportFailure(reason)
 }
 const kind = (who: string) => who === 'detective' ? 'detective' : (who === 'narrator' || who === 'files') ? who : 'suspect'
 </script>
 
 <template>
-  <GameFrame>
-    <div class="row spread">
-      <NuxtLink to="/">← Back to games</NuxtLink>
-      <NuxtLink to="/games/mystery/leaderboard">Full leaderboard</NuxtLink>
-    </div>
-    <h1 style="margin-top:.6rem">Midnight Mansion</h1>
-    <ViewControls :can-reset="sceneReady" @reset="scene?.resetCamera()" />
+  <GameShell game="mystery" title="Midnight Mansion" :can-reset="sceneReady" @reset="scene?.resetCamera()">
+    <template #hud>
+      <template v-if="game">
+        <span class="badge">Questions {{ game.questions_left }}</span>
+        <span class="badge">Rooms {{ searchedCount }}/{{ game.rooms.length }}</span>
+        <span class="badge">Clues {{ game.clues.length }}</span>
+        <span :class="['badge', game.status === 'won' ? 'good' : game.status === 'lost' ? 'bad' : '']">
+          {{ game.status === 'confirming' ? 'Confirm?' : game.status }}</span>
+        <span v-if="pendingLabel" class="badge dots" role="status">{{ pendingLabel }}</span>
+      </template>
+    </template>
+    <template #stage>
+      <GameScene v-if="game" ref="scene" game="mystery" :state="game" :focus="focus" :quality="prefs.quality"
+                 :reduced-motion="reducedMotion" label="Ravensworth Manor: rooms, suspects and the case-file desk"
+                 :hint="sceneReady ? sceneHint : ''" @hover="hovered = $event"
+                 @pick="onPick" @ready="sceneReady = true" @failed="onSceneFailed" />
+      <p v-else class="stage-wait muted dots">Opening the case</p>
+    </template>
+    <template #panel>
     <p v-if="!game && opening" class="muted dots">Opening the case</p>
     <div v-else-if="!game" class="card">
       <p>The case could not be opened.</p>
       <button class="primary" :disabled="busy" @click="newCase">Try again</button>
     </div>
-    <div v-else class="game-layout">
-      <section class="stack">
+    <template v-else>
         <div class="card objective" aria-label="Case status">
           <h2 style="margin-top:0">{{ game.title }}</h2>
           <p class="muted">{{ game.intro }}</p>
@@ -188,21 +199,11 @@ const kind = (who: string) => who === 'detective' ? 'detective' : (who === 'narr
             <strong>Objective:</strong> find who did it and with what. Question suspects, search rooms and read the
             case files, then make one accusation.
           </p>
-          <div class="row small" style="margin-top:.5rem">
-            <span class="badge">Questions left: {{ game.questions_left }}</span>
-            <span class="badge">Rooms searched: {{ searchedCount }} / {{ game.rooms.length }}</span>
-            <span class="badge">Clues: {{ game.clues.length }}</span>
-            <span :class="['badge', game.status === 'won' ? 'good' : game.status === 'lost' ? 'bad' : '']">
-              {{ game.status === 'confirming' ? 'Waiting for your confirmation' : game.status }}</span>
-            <span v-if="pendingLabel" class="badge dots" role="status">{{ pendingLabel }}</span>
-          </div>
+          <p class="small muted" style="margin:.4rem 0 0">Questions left: {{ game.questions_left }} · rooms searched:
+            {{ searchedCount }} of {{ game.rooms.length }} · clues: {{ game.clues.length }}</p>
         </div>
 
-        <div v-if="show3d" class="stack">
-          <GameScene ref="scene" game="mystery" :state="game" :focus="focus" :quality="prefs.quality"
-                     :reduced-motion="reducedMotion" label="Ravensworth Manor: rooms, suspects and the case-file desk"
-                     :hint="sceneReady ? sceneHint : ''" @hover="hovered = $event"
-                     @pick="onPick" @ready="sceneReady = true" @failed="onSceneFailed" />
+        <div class="stack">
           <div class="scene-objects" role="group" aria-label="In the scene">
             <span class="small muted">In the scene:</span>
             <button v-for="s in game.suspects" :key="s.id" type="button" :class="{ chosen: suspect === s.id && !room && !desk }"
@@ -293,9 +294,6 @@ const kind = (who: string) => who === 'detective' ? 'detective' : (who === 'narr
             <button :disabled="locked || !query.trim()">Search files</button>
           </form>
         </div>
-      </section>
-
-      <aside class="stack">
         <div class="card">
           <h3>Suspects</h3>
           <div v-for="s in game.suspects" :key="s.id" class="small" style="margin-bottom:.5rem">
@@ -326,8 +324,8 @@ const kind = (who: string) => who === 'detective' ? 'detective' : (who === 'narr
           </ul>
         </details>
         <div class="card"><LeaderboardTable ref="board" game="mystery" compact /></div>
-      </aside>
-    </div>
+    </template>
+    </template>
 
     <div v-if="accusing && game" class="modal-back" @click.self="closeAccusation" @keydown.esc="closeAccusation">
       <form class="card modal" role="dialog" aria-modal="true" aria-labelledby="acc-title" @submit.prevent="makeAccusation">
@@ -348,5 +346,5 @@ const kind = (who: string) => who === 'detective' ? 'detective' : (who === 'narr
         </div>
       </form>
     </div>
-  </GameFrame>
+  </GameShell>
 </template>

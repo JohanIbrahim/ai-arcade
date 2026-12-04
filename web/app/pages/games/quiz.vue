@@ -3,7 +3,7 @@
 // guarded answer with the server's original option index. Correct/incorrect, contestant picks and scores are
 // shown only from the server's reveal.
 const { game, busy, pending, pendingChoice, secondsLeft, resume, start, next, answer, finish, forget } = useQuiz()
-const { prefs, reducedMotion, show3d, useClassic } = useGraphics()
+const { prefs, reducedMotion, failure, reportFailure } = useGraphics()
 const scene = ref<{ resetCamera: () => void } | null>(null)
 const sceneReady = ref(false)
 const hovered = ref<{ kind: string, id: string, label: string, disabled?: boolean } | null>(null)
@@ -20,9 +20,9 @@ watch(finished, (now) => { if (now) setTimeout(() => board.value?.load(), 800) }
 const go = (work: () => Promise<any>) => work().catch(() => {})
 const asking = computed(() => game.value?.phase === 'asking' && !!game.value?.question)
 const canAnswer = computed(() => asking.value && !busy.value && !game.value?.answered)
-// A timed round is requested only once the studio is drawn, or Classic is in use (a failed or stalled 3D scene
-// switches to Classic, so this never blocks play). Loading never requests a round by itself.
-const viewReady = computed(() => !show3d.value || sceneReady.value)
+// A timed round is requested only once the studio is drawn, or the 3D stage has failed (the HTML panel then
+// plays the game, so a failure never blocks play). Loading never requests a round by itself.
+const viewReady = computed(() => sceneReady.value || !!failure.value)
 const focus = computed(() => ({ canAnswer: canAnswer.value, pendingChoice: pendingChoice.value,
   hover: hovered.value ? `${hovered.value.kind}:${hovered.value.id}` : '' }))
 const sceneHint = computed(() => {
@@ -34,10 +34,10 @@ const sceneHint = computed(() => {
   if (asking.value) return game.value.answered ? `Locked in: ${'ABCD'[game.value.player_choice]}` : 'Step on a pad (or use the buttons) to answer'
   return game.value.status === 'finished' ? 'Game over' : `Round ${game.value.round} of ${game.value.rounds}`
 })
-watch(show3d, (on) => { if (!on) sceneReady.value = false })
+watch(failure, (now) => { if (now) sceneReady.value = false })
 function onSceneFailed(reason: string) {
   sceneReady.value = false
-  useClassic(reason)
+  reportFailure(reason)
 }
 function onPick(pick: { kind: string, id: string }) {
   if (pick.kind === 'answer' && canAnswer.value) go(() => answer(Number(pick.id)))
@@ -51,19 +51,22 @@ function optionClass(index: number) {
 </script>
 
 <template>
-  <GameFrame>
-    <div class="row spread">
-      <NuxtLink to="/">← Back to games</NuxtLink>
-      <NuxtLink to="/games/quiz/leaderboard">Full leaderboard</NuxtLink>
-    </div>
-    <h1 style="margin-top:.6rem">Quiz Showdown</h1>
-    <ViewControls :can-reset="sceneReady" @reset="scene?.resetCamera()" />
-    <div class="game-layout">
-      <section class="stack">
-        <GameScene v-if="show3d" ref="scene" game="quiz" :state="game" :focus="focus" :quality="prefs.quality"
-                   :reduced-motion="reducedMotion" label="The quiz studio: host, stage screen, four podiums and the four answer pads"
-                   :hint="sceneReady ? sceneHint : ''" @hover="hovered = $event"
-                   @pick="onPick" @ready="sceneReady = true" @failed="onSceneFailed" />
+  <GameShell game="quiz" title="Quiz Showdown" :can-reset="sceneReady" @reset="scene?.resetCamera()">
+    <template #hud>
+      <template v-if="game">
+        <span class="badge">Round {{ game.round }}/{{ game.rounds }}</span>
+        <span v-if="asking" :class="['badge', 'hud-timer', { bad: secondsLeft <= 5 }]" aria-hidden="true">{{ secondsLeft }}s</span>
+        <span class="badge">You {{ game.scores?.player ?? 0 }}</span>
+        <span v-if="pending" class="badge dots">{{ pending === 'answer' ? 'Sending' : 'Working' }}</span>
+      </template>
+    </template>
+    <template #stage>
+      <GameScene ref="scene" game="quiz" :state="game" :focus="focus" :quality="prefs.quality"
+                 :reduced-motion="reducedMotion" label="The quiz studio: host, stage screen, four podiums and the four answer pads"
+                 :hint="sceneReady ? sceneHint : ''" @hover="hovered = $event"
+                 @pick="onPick" @ready="sceneReady = true" @failed="onSceneFailed" />
+    </template>
+    <template #panel>
         <form v-if="!game" class="card" @submit.prevent="go(() => start(topic))">
           <h2>Choose a topic</h2>
           <p class="muted small">Five rounds against Rookie, the Professor and the Joker. 30 seconds per question, 10 points per right answer.</p>
@@ -134,9 +137,6 @@ function optionClass(index: number) {
               {{ pending === 'next' ? 'Writing the question…' : !viewReady ? 'Preparing the studio…' : 'First question' }}</button>
           </div>
         </template>
-      </section>
-
-      <aside class="stack">
         <div v-if="game" class="card">
           <h3>Scoreboard</h3>
           <table><tbody>
@@ -145,7 +145,6 @@ function optionClass(index: number) {
           </tbody></table>
         </div>
         <div class="card"><LeaderboardTable ref="board" game="quiz" compact /></div>
-      </aside>
-    </div>
-  </GameFrame>
+    </template>
+  </GameShell>
 </template>

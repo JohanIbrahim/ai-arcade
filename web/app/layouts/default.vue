@@ -2,6 +2,9 @@
 const { user, logout } = useAuth()
 const { health, load } = useHealth()
 onMounted(load)
+const route = useRoute()
+// Game pages use the full width: the 3D stage is the main surface and the header stays compact.
+const playing = computed(() => /^\/games\/(mystery|kitchen|quiz)\/?$/.test(route.path))
 const status = computed(() => {
   if (!health.value) return { text: 'checking', kind: '' }
   const model = health.value.model?.provider
@@ -13,7 +16,7 @@ const status = computed(() => {
 </script>
 
 <template>
-  <div>
+  <div :class="{ playing }">
     <header class="top">
       <div class="inner">
         <NuxtLink to="/" class="logo">AI <span>Arcade</span></NuxtLink>
@@ -27,7 +30,7 @@ const status = computed(() => {
         <NuxtLink v-else to="/login" class="button small">Sign in</NuxtLink>
       </div>
     </header>
-    <main class="page">
+    <main :class="['page', { wide: playing }]">
       <NoticeBanner />
       <slot />
     </main>

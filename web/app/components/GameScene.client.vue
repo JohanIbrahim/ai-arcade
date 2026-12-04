@@ -5,7 +5,8 @@
 // pending request and the form state live in the page and are untouched.
 //
 // Failure handling: no WebGL 2, a renderer error, a lost context, or a scene that takes longer than
-// INIT_TIMEOUT_MS to start all emit 'failed', and the page switches to Classic view with the reason.
+// INIT_TIMEOUT_MS to start all emit 'failed'; the game shell then shows the reason and a Retry button,
+// while the HTML panel keeps the game playable.
 // Test hooks: ?gfx=fail makes the start fail, ?gfx=stall makes it never finish (to exercise the timeout).
 import type { PickData, SceneEngine } from '~/scene/engine'
 import type { SceneInstance, SceneModule } from '~/scene/types'

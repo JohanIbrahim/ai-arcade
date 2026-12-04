@@ -9,8 +9,8 @@ describe('parsePrefs', () => {
     expect(parsePrefs('42')).toEqual(DEFAULT_PREFS)
   })
   test('valid values are kept and unknown ones replaced', () => {
-    expect(parsePrefs(JSON.stringify({ view: '3d', quality: 'ultra', motion: 'reduce', sound: true, extra: 1 })))
-      .toEqual({ view: '3d', quality: DEFAULT_PREFS.quality, motion: 'reduce', sound: true, fullscreen: false })
+    expect(parsePrefs(JSON.stringify({ view: 'classic', quality: 'ultra', motion: 'reduce', sound: true, extra: 1 })))
+      .toEqual({ quality: DEFAULT_PREFS.quality, motion: 'reduce', sound: true, fullscreen: false }) // old 'view' is dropped
   })
   test('windowed by default; fullscreen only when explicitly saved as true', () => {
     expect(DEFAULT_PREFS.fullscreen).toBe(false)

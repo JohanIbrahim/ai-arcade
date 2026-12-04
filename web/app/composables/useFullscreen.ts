@@ -1,4 +1,4 @@
-// Fullscreen or windowed play for one element (the game frame). Shared by every game page through GameFrame.vue.
+// Fullscreen or windowed play for one element (the game frame). Shared by every game page through GameShell.vue.
 //
 // Two separate things:
 // - prefs.fullscreen: the player's saved wish (the graphics settings in localStorage). Only the explicit buttons

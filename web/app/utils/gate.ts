@@ -1,4 +1,4 @@
-// One pending command per game, shared by every view (3D scene, Classic panels, keyboard, touch).
+// One pending command per game, shared by every view (3D scene, HTML panel, keyboard, touch).
 // - A second command while one is pending is refused ('busy'), so a click and an Enter key cannot both send.
 // - Each command remembers the "epoch" it started in. reset() (new game, sign-out, leaving the page) starts a new
 //   epoch: a late answer from the old one is dropped ('stale') instead of overwriting the new game.

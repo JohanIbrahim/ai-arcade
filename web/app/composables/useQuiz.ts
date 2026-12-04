@@ -1,11 +1,11 @@
-// Quiz Showdown: the one controller for a game, shared by the 3D studio and the Classic panels.
+// Quiz Showdown: the one controller for a game, shared by the 3D studio and the HTML panel.
 // The server holds the clock and the answer key; the page only shows how long is left.
 //
 // Timing contract (quiz/engine.py): every game view carries `seconds_left` (whole seconds, rounded, computed by
 // the server when it answered) and `answer_seconds`. The server alone decides whether an answer is in time (with
 // a 2 s grace). The page turns `seconds_left` into a local DEADLINE on the browser's monotonic clock the moment the
 // reply arrives, so the countdown never depends on the computer's wall clock, never restarts on a remount, a
-// view switch, a quality change or fullscreen, and does not drift while the tab is throttled. When the tab comes
+// 3D retry, a quality change or fullscreen, and does not drift while the tab is throttled. When the tab comes
 // back, the page re-reads the game (GET) and takes the server's figure again. The countdown can be up to half a
 // second off because the server rounds; the grace period covers that.
 //

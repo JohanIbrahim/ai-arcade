@@ -90,3 +90,4 @@ Service tests: cd <service> then .venv python -m pytest. Shared tests: root .ven
 ## 3D upgrade (Prompts 17-26)
 Rules for all 3D work: docs/3D_UPGRADE_RULES.md. Plan: docs/3D_UPGRADE_PLAN.md. Progress: docs/3D_PROGRESS.md.
 Run the arcade for 3D work with the practice model: python scripts/start.py --practice.
+No Classic view: every game is the shared GameShell (large 3D stage + HTML panel/bottom sheet); a graphics failure shows Retry in the shell (Decision 119).

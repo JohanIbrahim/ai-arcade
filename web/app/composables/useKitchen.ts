@@ -1,4 +1,4 @@
-// Fridge Wars: the one controller for an order, shared by the 3D kitchen and the Classic panels.
+// Fridge Wars: the one controller for an order, shared by the 3D kitchen and the HTML panel.
 // Send one order, then poll the job until it is served, refused or failed.
 //
 // Polling (one GET at a time, never overlapping): every 1.5 s for the first 20 checks, then every 3 s; a 429

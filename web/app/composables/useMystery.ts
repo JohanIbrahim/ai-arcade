@@ -1,4 +1,4 @@
-// Midnight Mansion: the one controller for the case, shared by the 3D scene and the Classic panels.
+// Midnight Mansion: the one controller for the case, shared by the 3D scene and the HTML panel.
 // One game at a time. The game id is kept in localStorage so a reload resumes it; it is not a secret (the
 // gateway checks the game belongs to the signed-in player).
 //

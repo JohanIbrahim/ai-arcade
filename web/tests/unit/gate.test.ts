@@ -1,4 +1,4 @@
-// The request gate shared by the 3D and Classic views (app/utils/gate.ts).
+// The request gate shared by the 3D stage and the HTML panel (app/utils/gate.ts).
 import { describe, expect, test } from 'vitest'
 import { createGate } from '../../app/utils/gate'
 

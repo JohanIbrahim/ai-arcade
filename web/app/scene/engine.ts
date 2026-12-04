@@ -16,7 +16,8 @@ export type EngineStatus = 'ready' | 'failed'
 export interface EngineOptions {
   quality: Quality
   reducedMotion: boolean
-  camera: { position: [number, number, number], target: [number, number, number], fov?: number,
+  // wideAspect: the narrowest aspect at which the whole scene still fits at `fov` (default WIDE_ASPECT).
+  camera: { position: [number, number, number], target: [number, number, number], fov?: number, wideAspect?: number,
     minDistance: number, maxDistance: number, minPolar: number, maxPolar: number, azimuthRange: number }
   background: number
   onPick: (pick: PickData) => void
@@ -135,8 +136,9 @@ export class SceneEngine {
     // On narrow (portrait) canvases keep the same horizontal view by widening the vertical angle, so a phone
     // sees the whole scene instead of a cropped middle. Capped so it never turns into a fish-eye.
     const base = this.options.camera.fov ?? 45
-    const wide = this.camera.aspect < WIDE_ASPECT
-      ? 2 * Math.atan(Math.tan((base * Math.PI) / 360) * (WIDE_ASPECT / this.camera.aspect)) * (180 / Math.PI) : base
+    const fit = this.options.camera.wideAspect ?? WIDE_ASPECT
+    const wide = this.camera.aspect < fit
+      ? 2 * Math.atan(Math.tan((base * Math.PI) / 360) * (fit / this.camera.aspect)) * (180 / Math.PI) : base
     this.camera.fov = Math.min(MAX_FOV, wide)
     this.camera.updateProjectionMatrix()
     this.requestRender()

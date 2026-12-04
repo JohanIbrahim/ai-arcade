@@ -9,7 +9,7 @@ These rules hold for every 3D stage (Prompts 17-26). They add to CLAUDE.md; they
 3. **Keep what the project is built on:** the three AI frameworks (LangGraph, CrewAI, ADK), provider independence,
    `LLM_PROVIDER=fake` as the default, the cookies, the service boundaries, the leaderboards, and the
    report/eval contracts.
-4. **One logical game controller per game**, shared by the 3D view and the Classic view. The renderer displays
+4. **One logical game controller per game**, shared by the 3D stage and the HTML panel. The renderer displays
    public state and emits explicit intentions (`select suspect s2`, `search room r3`, `answer 1`); the controller
    performs the request. Request ownership lives outside the disposable canvas.
 5. **Never from rendering:** no game creation, POST, model call or polling from a render loop, hover, camera
@@ -18,8 +18,11 @@ These rules hold for every 3D stage (Prompts 17-26). They add to CLAUDE.md; they
    stream) reconcile first with the existing safe read (GET); only then offer the player a next step.
 7. **No secrets on the client:** no solution, answer key, undiscovered evidence, private case data or server
    modules in client code, assets, scene data, data attributes, mesh or material names, or bundles.
-8. **Always playable without graphics:** ordinary HTML controls for every action, keyboard and touch access, and
-   automatic fallback to Classic view when 3D is unsupported, fails, stalls or loses its context.
+8. **Always playable when graphics fail:** every action also has an ordinary HTML control (keyboard and touch) in
+   the game's panel, which is part of the 3D interface. There is no Classic view or 2D fallback (removed by the
+   redesign, Decision 119): when 3D is unsupported, fails, stalls or loses its context, the game shell shows a
+   helpful message and a Retry button in place of the stage, keeps the game, its pending request and any
+   deadline as they are, and the panel keeps the game playable.
 9. **No real-model calls** unless the user asks for them in that same message. 3D work runs on the practice model
    (`python scripts/start.py --practice`).
 10. **Keep versions and tools:** the installed Nuxt/Vue versions and npm. New dependencies only where justified
