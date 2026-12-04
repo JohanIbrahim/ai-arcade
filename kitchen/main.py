@@ -56,4 +56,4 @@ def get_order(job_id: str, player: str = Depends(from_gateway)):
 if __name__ == "__main__":
     import uvicorn
 
-    uvicorn.run(app, host=bind_host(), port=PORT)
+    uvicorn.run(app, host=bind_host(), port=PORT, proxy_headers=False)

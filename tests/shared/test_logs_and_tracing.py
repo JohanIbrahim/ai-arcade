@@ -60,9 +60,9 @@ def test_clean_fields_cuts_long_values_and_newlines():
 
 
 def test_clean_fields_hides_configured_secret_values(monkeypatch):
-    monkeypatch.setenv("LLM_API_KEY", "sk-live-abcdefghijklmnop")
+    monkeypatch.setenv("LLM_API_KEY", "sk-fake-abcdefghijklmnop")
     monkeypatch.setenv("INTERNAL_SECRET", "internal-0123456789abcdef")
-    cleaned = logs.clean_fields({"note": "key sk-live-abcdefghijklmnop and internal-0123456789abcdef"})
+    cleaned = logs.clean_fields({"note": "key sk-fake-abcdefghijklmnop and internal-0123456789abcdef"})
     assert cleaned["note"] == "key [REDACTED] and [REDACTED]"
 
 

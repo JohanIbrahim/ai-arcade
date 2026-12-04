@@ -57,7 +57,7 @@ class Service:
             raise RuntimeError(f"{self.folder}/.venv is missing: run python scripts/setup.py")
         self.log = open(self.data_dir / f"{self.folder}.out", "w", encoding="utf-8")
         self.process = subprocess.Popen(
-            [str(python), "-m", "uvicorn", "main:app", "--host", "127.0.0.1", "--port", str(self.port)],
+            [str(python), "-m", "uvicorn", "main:app", "--no-proxy-headers", "--host", "127.0.0.1", "--port", str(self.port)],
             cwd=ROOT / self.folder, env=self.env, stdout=self.log, stderr=subprocess.STDOUT)
         deadline = time.time() + timeout
         while time.time() < deadline:

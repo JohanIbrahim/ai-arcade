@@ -97,4 +97,4 @@ def confirm(game_id: str, body: ConfirmBody, player: str = Depends(from_gateway)
 if __name__ == "__main__":
     import uvicorn
 
-    uvicorn.run(app, host=bind_host(), port=PORT)
+    uvicorn.run(app, host=bind_host(), port=PORT, proxy_headers=False)

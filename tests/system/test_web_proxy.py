@@ -106,6 +106,8 @@ def test_only_known_paths_are_forwarded(site):
     assert http.get("/api/games/mystery/internal/calls").status_code == 404
     assert http.post("/api/games/mystery/games/x%2F..%2Finternal", json={}).status_code == 404
     assert http.get("/api/leaderboard/secret").status_code == 404
+    unknown = http.post("/api/internal/results", json={"points": 100000})
+    assert unknown.status_code == 404 and unknown.json()["code"] == "not_found"
     assert http.request("PUT", "/api/games/mystery/games", json={}).status_code in (404, 405)
 
 

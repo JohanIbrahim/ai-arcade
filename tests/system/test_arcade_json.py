@@ -61,7 +61,7 @@ def test_every_path_has_a_route():
 def test_every_route_is_listed():
     used = {route_for(path) for path in all_paths()}
     # Account deletion is a DELETE the checker does not need; everything else must be in arcade.json.
-    assert set(route_files()) - used == {"auth/[...path].delete.ts"}
+    assert set(route_files()) - used == {"auth/[...path].delete.ts", "[...].ts"}
 
 
 def test_game_paths_are_allowed_by_the_gateway():

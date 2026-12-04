@@ -36,6 +36,6 @@ fi
 unset POSTGRES_PASSWORD
 
 if [ "${1:-serve}" = "serve" ]; then
-  exec python -m uvicorn main:app --host "${ARCADE_BIND_HOST:-0.0.0.0}" --port "${PORT:?PORT is not set}"
+  exec python -m uvicorn main:app --no-proxy-headers --host "${ARCADE_BIND_HOST:-0.0.0.0}" --port "${PORT:?PORT is not set}"
 fi
 exec "$@"
