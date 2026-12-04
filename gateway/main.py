@@ -12,6 +12,7 @@ from sqlalchemy import text
 import accounts
 import config
 import limits
+import logs
 import mailer
 import proxy
 import recorder
@@ -20,7 +21,7 @@ import security
 from arcade import internal_only
 from db import User, get_db, init_db
 from security import signed_in
-from service import add_error_handlers, add_request_context, error_body
+from service import add_error_handlers, add_request_context, error_body, note_refusal
 
 LONG = 1024
 
@@ -77,13 +78,15 @@ async def lifespan(app):
     yield
 
 
+logs.set_service("gateway")
 app = FastAPI(title="AI Arcade gateway", docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan)
 add_error_handlers(app)
-add_request_context(app)
+add_request_context(app, trust_player_header=False)
 
 
 @app.exception_handler(accounts.AccountError)
 async def on_account_error(request, exc):
+    note_refusal(request, exc.code)
     return JSONResponse(error_body(exc.message, exc.code), status_code=exc.status)
 
 
@@ -126,6 +129,7 @@ async def health(db: Session = Depends(get_db)):
 def register(body: RegisterBody, request: Request, db: Session = Depends(get_db)):
     limits.take("register", limits.client_ip(request))
     user = accounts.register(db, body.email, body.username, body.password, body.password_again)
+    logs.log_event("INFO", "account_created", player_id=user.game_id)
     return public_user(user)
 
 
@@ -136,6 +140,7 @@ def login(body: LoginBody, request: Request, response: Response, db: Session = D
     user = accounts.login(db, body.email, body.password)
     limits.clear_limit("login", who)
     after_login(request, response, db, user)
+    logs.log_event("INFO", "signed_in", player_id=user.game_id)
     return public_user(user)
 
 

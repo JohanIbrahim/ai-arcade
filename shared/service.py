@@ -1,6 +1,6 @@
 import logging
 import re
-import secrets
+import time
 
 from fastapi import Depends, FastAPI, Request
 from fastapi.exceptions import RequestValidationError
@@ -8,7 +8,9 @@ from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 import fake_model
+import logs
 import recorder
+import tracing
 from arcade import internal_only, is_fake, llm_settings
 
 log = logging.getLogger("arcade.service")
@@ -22,7 +24,7 @@ STATUS_CODES = {
 
 
 def new_request_id():
-    return "req_" + secrets.token_hex(6)
+    return logs.new_request_id()
 
 
 def error_body(message, code, retry_after=None):
@@ -52,17 +54,44 @@ def validation_error_response(exc):
     return JSONResponse(error_body(message, "invalid_input"), status_code=422)
 
 
+def note_refusal(request, code, **fields):
+    """Remember why a request was refused, for the one log line the request middleware writes."""
+    request.state.refusal = {"code": code, **fields}
+
+
+def refusal_event(status, code, path):
+    if status == 429:
+        return "budget_exhausted" if code == "budget_exhausted" else "rate_limited"
+    if code in ("budget_exceeded", "budget_exhausted"):
+        return code
+    if status == 401:
+        return "login_failed" if path.rstrip("/").endswith("/auth/login") else "token_rejected"
+    if status in (400, 413, 422):
+        return "invalid_input"
+    if status == 403:
+        return "forbidden"
+    if status >= 500:
+        return "server_error"
+    return "request_refused"
+
+
 def add_error_handlers(app):
     @app.exception_handler(StarletteHTTPException)
     async def on_http_error(request, exc):
-        return http_error_response(exc)
+        response = http_error_response(exc)
+        detail = exc.detail if isinstance(exc.detail, dict) else {}
+        note_refusal(request, detail.get("code", STATUS_CODES.get(exc.status_code, "error")))
+        return response
 
     @app.exception_handler(RequestValidationError)
     async def on_validation_error(request, exc):
+        fields = sorted({str(error.get("loc", ["?"])[-1]) for error in exc.errors()})
+        note_refusal(request, "invalid_input", fields=fields)
         return validation_error_response(exc)
 
     @app.exception_handler(Exception)
     async def on_unexpected(request, exc):
+        note_refusal(request, "server_error", error=type(exc).__name__)
         log.error("unexpected error on %s %s: %s", request.method, request.url.path, type(exc).__name__)
         return JSONResponse(error_body("Something went wrong on our side. Please try again.", "server_error"),
                             status_code=500)
@@ -77,16 +106,45 @@ def tokens_for(request_id):
                for call in recorder.get_calls() if call.get("request_id") == request_id)
 
 
-def add_request_context(app, count_tokens=False):
+def player_of(request, trust_player_header):
+    if trust_player_header:
+        return request.headers.get("x-player-id") or None
+    return getattr(request.state, "player_id", None)
+
+
+def log_request(request, status, started, trust_player_header):
+    path = request.url.path
+    refusal = getattr(request.state, "refusal", None) or {}
+    fields = {"method": request.method, "path": path, "status": status,
+              "latency_ms": int(round((time.time() - started) * 1000)),
+              "player_id": player_of(request, trust_player_header)}
+    if status >= 400:
+        code = refusal.get("code") or STATUS_CODES.get(status, "error")
+        extra = {key: value for key, value in refusal.items() if key != "code"}
+        level = "ERROR" if status >= 500 else "WARNING"
+        logs.log_event(level, refusal_event(status, code, path), code=code, outcome="rejected", **fields, **extra)
+    else:
+        level = "DEBUG" if path in ("/health", "/api/health") else "INFO"
+        logs.log_event(level, "request", outcome="ok", **fields)
+
+
+def add_request_context(app, count_tokens=False, trust_player_header=True):
     @app.middleware("http")
     async def context_middleware(request: Request, call_next):
+        started = time.time()
         request_id = clean_request_id(request.headers.get("x-request-id"))
         run = request.headers.get("x-run-number") or None
-        player = request.headers.get("x-player-id") or None
+        player = request.headers.get("x-player-id") if trust_player_header else None
         tokens = (recorder.current_request_id.set(request_id), recorder.current_run.set(run),
-                  recorder.current_player.set(player))
+                  recorder.current_player.set(player or None))
         try:
-            response = await call_next(request)
+            with tracing.span(f"{request.method} {request.url.path}", http_method=request.method,
+                              http_path=request.url.path):
+                response = await call_next(request)
+            log_request(request, response.status_code, started, trust_player_header)
+        except Exception:
+            log_request(request, 500, started, trust_player_header)
+            raise
         finally:
             recorder.current_request_id.reset(tokens[0])
             recorder.current_run.reset(tokens[1])
@@ -98,6 +156,7 @@ def add_request_context(app, count_tokens=False):
 
 
 def make_app(game, purge=None):
+    logs.set_service(game)
     app = FastAPI(title=f"AI Arcade {game}", docs_url=None, redoc_url=None, openapi_url=None)
     add_error_handlers(app)
 

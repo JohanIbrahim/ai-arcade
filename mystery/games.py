@@ -11,6 +11,7 @@ from langgraph.types import Command
 import case
 import guard
 import llm
+import logs
 from arcade import game_db_path, report_result
 from graph import build_graph
 
@@ -133,6 +134,8 @@ class Games:
         if action in ("ask", "files"):
             values, _ = self.snapshot(meta["game_id"])
             if not guard.within_budget(values.get("steps_used", 0), values.get("tokens_used", 0)):
+                logs.log_event("WARNING", "budget_exceeded", game=GAME, game_id=meta["game_id"],
+                               steps_used=values.get("steps_used", 0), tokens_used=values.get("tokens_used", 0))
                 raise problem(409, guard.BUDGET_MESSAGE, "budget_exceeded")
         if action == "ask":
             if turn.get("suspect") not in case.SUSPECTS:
@@ -160,6 +163,9 @@ class Games:
         status = "confirming" if pending else values.get("status", "active")
         self.save_meta(game_id, status=status, questions_used=values.get("questions_used", 0))
         if status in FINISHED:
+            logs.log_event("INFO", "game_finished", game=GAME, game_id=game_id, outcome=status,
+                           questions_used=values.get("questions_used", 0), steps_used=values.get("steps_used", 0),
+                           tokens_used=values.get("tokens_used", 0))
             self.push_result(self.meta(game_id))
 
     def act(self, game_id, player_id, turn):

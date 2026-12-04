@@ -6,6 +6,7 @@ from crewai import Agent, Crew, Process, Task
 import guard
 import llm
 import recorder
+import tracing
 from models import Nutrition, PantryReport, Recipe, Verdict
 
 
@@ -69,6 +70,9 @@ def run(tasks, shapes, tries=2, step="crew"):
                                     llm.model_name(), retries=attempt)
                     if spend is not None:
                         spend["tokens"] += usage["input_tokens"] + usage["output_tokens"]
+                    tracing.model_span(llm.GAME, step, "\n\n".join(t.description for t in tasks),
+                                       "\n".join(result.model_dump_json() for result in results), started,
+                                       usage["input_tokens"], usage["output_tokens"])
                     return results
             except Exception:
                 pass

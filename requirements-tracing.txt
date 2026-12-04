@@ -1,0 +1,4 @@
+# Optional developer tracing (TRACE_ENDPOINT, for example Arize Phoenix on http://127.0.0.1:6006/v1/traces).
+# Install into a service venv: .venv/Scripts/python -m pip install -r ../requirements-tracing.txt
+opentelemetry-sdk==1.45.3
+opentelemetry-exporter-otlp-proto-http==1.45.3

@@ -12,6 +12,13 @@ current_request_id = ContextVar("current_request_id", default=None)
 current_player = ContextVar("current_player", default=None)
 
 _lock = threading.Lock()
+LISTENERS = []
+
+
+def add_listener(listener):
+    """Call listener(entry) after every record (shared/logs.py writes the model_call log line)."""
+    if listener not in LISTENERS:
+        LISTENERS.append(listener)
 
 
 def _log_path():
@@ -20,7 +27,7 @@ def _log_path():
 
 
 def record(game, step, started, input_tokens, output_tokens, model, outcome="ok", retries=0,
-           *, run=None, request_id=None, player_id=None):
+           *, run=None, request_id=None, player_id=None, notify=True):
     ended = time.time()
     if run is None:
         run = current_run.get()
@@ -42,6 +49,12 @@ def record(game, step, started, input_tokens, output_tokens, model, outcome="ok"
             path.parent.mkdir(parents=True, exist_ok=True)
             with path.open("a", encoding="utf-8") as handle:
                 handle.write(json.dumps(entry) + "\n")
+    if notify:
+        for listener in list(LISTENERS):
+            try:
+                listener(entry)
+            except Exception:
+                pass
     return entry
 
 

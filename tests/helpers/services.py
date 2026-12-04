@@ -45,6 +45,7 @@ class Service:
         self.folder = folder
         self.port = port or free_port()
         self.data_dir = Path(data_dir or tempfile.mkdtemp(prefix=f"arcade_{folder}_system_"))
+        env.setdefault("SERVICE_NAME", folder)
         self.env = base_env(self.data_dir, **env)
         self.url = f"http://127.0.0.1:{self.port}"
         self.process = None
@@ -63,7 +64,7 @@ class Service:
             if self.process.poll() is not None:
                 raise RuntimeError(f"{self.folder} exited early; see {self.data_dir}")
             try:
-                if httpx.get(self.url + "/health", timeout=2).status_code == 200:
+                if httpx.get(self.url + "/health", timeout=10).status_code == 200:
                     return self
             except httpx.HTTPError:
                 pass

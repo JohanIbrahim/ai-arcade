@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session
 
 import config
 import limits
+import logs
 from accounts import digest
 from arcade import setting
 from db import RefreshToken, User, aware, bump_token_version, get_db, now
@@ -83,6 +84,9 @@ def rotate_refresh_token(db, token):
     if row.used_at is not None:
         revoke_family(db, row.family_id)
         revoke_player(db, row.user_id)
+        user = db.get(User, row.user_id)
+        logs.log_event("WARNING", "refresh_token_reused", player_id=user.game_id if user else None,
+                       outcome="rejected")
         raise unauthorized()
     user = db.get(User, row.user_id)
     if user is None:
@@ -117,6 +121,7 @@ def current_player(request, db):
         raise unauthorized()
     request.state.claims = claims
     request.state.player = user
+    request.state.player_id = user.game_id
     return user
 
 

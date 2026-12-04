@@ -4,6 +4,7 @@ from crewai.flow.flow import Flow, listen, or_, router, start
 from pydantic import BaseModel, Field
 
 import crew
+import logs
 import rules
 from llm import reset_suppress_console_output, set_suppress_console_output
 
@@ -74,7 +75,11 @@ class CookingFlow(Flow[CookState]):
                          set(self.state.allergies))
         if sorted(found) != claimed:
             log.warning("allergy check disagreement: code=%s model=%s", sorted(found), claimed)
+            logs.log_event("WARNING", "allergy_check_disagreement", game="kitchen", step="nutritionist",
+                           code_found=sorted(found), model_found=claimed)
         if found:
+            logs.log_event("WARNING", "allergy_check_failed", game="kitchen", step="allergy_check",
+                           attempt=self.state.attempt, allergens=sorted(found), outcome="rejected")
             self.state.outcome = "refused"
             self.state.reason = "The dish contains something you are allergic to: " + ", ".join(found) + "."
             self.state.rounds.append({"attempt": self.state.attempt, "recipe": dish["recipe"],

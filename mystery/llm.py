@@ -3,6 +3,7 @@ from functools import lru_cache
 
 import guard
 import recorder
+import tracing
 from arcade import is_fake, llm_settings, setting
 from fake_model import fake_reply, fake_usage
 
@@ -99,7 +100,10 @@ def stream(step, system, user):
             reply = text_of(full) if full is not None else ""
             usage = usage_of(full, prompt, reply)
     except Exception as error:
-        recorder.record(GAME, step, started, 0, 0, model, outcome="error")
+        outcome = "timeout" if isinstance(error, TimeoutError) else "error"
+        recorder.record(GAME, step, started, 0, 0, model, outcome=outcome)
+        tracing.model_span(GAME, step, prompt, "", started, outcome=outcome)
         raise ModelFailed(type(error).__name__) from error
     recorder.record(GAME, step, started, usage["input_tokens"], usage["output_tokens"], model)
+    tracing.model_span(GAME, step, prompt, reply, started, usage["input_tokens"], usage["output_tokens"])
     yield usage

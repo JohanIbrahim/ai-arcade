@@ -10,6 +10,7 @@ from fastapi import HTTPException
 
 import flow
 import guard
+import logs
 import rules
 from arcade import game_db_path, report_result
 
@@ -104,15 +105,19 @@ class Jobs:
             state = flow.run_order(request["ingredients"], request["allergies"], request["servings"], progress)
         except guard.BudgetExceeded:
             log.warning("kitchen job stopped: budget_exceeded")
+            logs.log_event("WARNING", "budget_exceeded", game=GAME, game_id=job_id, outcome="rejected")
             self.save(job_id, status="failed", stage="failed",
                       result={"reason": guard.BUDGET_MESSAGE, "code": "budget_exceeded"})
             return
         except Exception as error:
             if isinstance(error.__cause__ or error.__context__, guard.BudgetExceeded):
+                logs.log_event("WARNING", "budget_exceeded", game=GAME, game_id=job_id, outcome="rejected")
                 self.save(job_id, status="failed", stage="failed",
                           result={"reason": guard.BUDGET_MESSAGE, "code": "budget_exceeded"})
                 return
             log.warning("kitchen job failed: %s", type(error).__name__)
+            logs.log_event("ERROR", "job_failed", game=GAME, game_id=job_id, error=type(error).__name__,
+                           outcome="error")
             self.save(job_id, status="failed", stage="failed",
                       result={"reason": "The kitchen had a problem and nothing was served. Try again.",
                               "code": "model_unavailable"})
@@ -120,6 +125,7 @@ class Jobs:
         result = summary(state)
         status = "served" if state.outcome == "served" else "refused"
         self.save(job_id, status=status, stage="done", result=result)
+        logs.log_event("INFO", "job_finished", game=GAME, game_id=job_id, outcome=status, attempts=state.attempt)
         self.push_result(self.row(job_id))
 
     def wait(self, job_id, seconds=60):

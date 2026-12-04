@@ -11,6 +11,7 @@ from google.adk.runners import InMemoryRunner, Runner
 from google.genai import types
 
 import guard
+import logs
 import rules
 from arcade import game_db_path, report_result
 from models import Answer, FactCheck, HostLine, Question
@@ -199,6 +200,8 @@ class Game:
             "contestants": result["contestants"], "host": result["host"], "fact_check": result["fact_check"],
             "scores": dict(self.scores),
         })
+        logs.log_event("INFO", "round_finished", game=GAME, game_id=self.game_id, round=self.round,
+                       player_correct=self.player_choice == self._answer_key, late=self.late)
         self.phase = "ready"
         self.current_question = None
         self._answer_key = None
@@ -283,6 +286,8 @@ class Store:
                 self.save_spend(game)
                 raise problem(503, "The quiz team is having trouble. Try that again.", "model_unavailable")
             except guard.BudgetExceeded:
+                logs.log_event("WARNING", "budget_exceeded", game=GAME, game_id=game_id,
+                               steps_used=game.spend["steps"], tokens_used=game.spend["tokens"])
                 self.save_spend(game)
                 raise problem(409, guard.BUDGET_MESSAGE, "budget_exceeded")
             self.save(game)
