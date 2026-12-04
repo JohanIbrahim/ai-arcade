@@ -120,10 +120,20 @@ class Services:
         for game in self.games:
             service = Service(game, **extra)
             if self.model == "real":
-                for name in ("LLM_PROVIDER", "LLM_MODEL", "LLM_API_KEY", "LLM_BASE_URL"):
-                    service.env.pop(name, None)
+                # The test environment hides .env (ARCADE_NO_DOTENV=1) and forces the practice model, so a real
+                # run must hand the model settings from .env to the service itself, or it silently plays fake.
+                for name in ("LLM_PROVIDER", "LLM_MODEL", "LLM_API_KEY", "LLM_BASE_URL", "LLM_MAX_RETRIES",
+                             "LLM_TIMEOUT_SECONDS"):
+                    value = setting(name, "")
+                    if value:
+                        service.env[name] = value
+                    else:
+                        service.env.pop(name, None)
             service.start()
             self.started.append(service)
+            if self.model == "real" and self.http.get(service.url + "/health").json().get("provider") == "fake":
+                self.__exit__(None, None, None)
+                raise SystemExit(f"{game} started with the practice model: set LLM_PROVIDER in .env for --model real.")
             self.urls[game] = service.url
         return self
 

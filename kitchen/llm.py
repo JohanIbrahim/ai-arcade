@@ -72,8 +72,9 @@ def get_llm():
         return FakeCrewLLM(model="fake")
     options = {"model": f"{provider_prefix()}/{settings['LLM_MODEL']}",
                "timeout": float(setting("LLM_TIMEOUT_SECONDS", "30")),
-               "max_retries": int(setting("LLM_MAX_RETRIES", "2")),
-               "temperature": 0.7}
+               "max_retries": int(setting("LLM_MAX_RETRIES", "2"))}
+    # No temperature: the provider's default works with every model, while reasoning models reject any other
+    # value with a 400 (Decision 123). Pass score, allergies and redos are decided by code, not by randomness.
     if settings["LLM_API_KEY"]:
         options["api_key"] = settings["LLM_API_KEY"]
     if settings["LLM_BASE_URL"]:

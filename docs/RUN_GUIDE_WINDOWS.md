@@ -302,6 +302,67 @@ enough to develop and play.
 - **Redis:** with Redis running locally, set `REDIS_URL=redis://localhost:6379/0` in `.env`. The rate limiter then
   uses Redis. Leave the line empty to stay with in-memory counters.
 
+### Step 8 (optional): a complete `.env` for a real model
+
+Everything above works with an empty `.env`. To play with a real model, and to make the manual start and
+`report.py` work without extra steps, this is the full set of settings the program uses. Fill in the values
+in angle brackets yourself, in Notepad. Never paste the finished file anywhere.
+
+```text
+LLM_PROVIDER=openai
+LLM_MODEL=<the bare model name, for example gpt-4o-mini>
+LLM_API_KEY=<your key from the provider's API keys page>
+PRICE_INPUT_PER_M=<US dollars per 1 million input tokens, from the provider's pricing page>
+PRICE_OUTPUT_PER_M=<US dollars per 1 million output tokens>
+SPENDING_LIMIT_USD=<the most report.py may spend, for example 5>
+DATABASE_URL=postgresql+psycopg://arcade_dev:<password from RUNNING.md B2>@localhost:5432/arcade_dev
+JWT_SECRET=<64 random characters: step 6>
+INTERNAL_SECRET=<a different 64 random characters: step 6>
+LLM_MAX_RETRIES=2
+LLM_TIMEOUT_SECONDS=30
+LOG_LEVEL=INFO
+RATE_LIMIT_BACKEND=memory
+COOKIE_SECURE=auto
+TRUSTED_PROXIES=127.0.0.1,::1
+GATEWAY_URL=http://127.0.0.1:8300
+MYSTERY_URL=http://127.0.0.1:8301
+KITCHEN_URL=http://127.0.0.1:8302
+QUIZ_URL=http://127.0.0.1:8303
+```
+
+| Setting | Needed when | Where the value comes from |
+|---|---|---|
+| `LLM_PROVIDER`, `LLM_MODEL`, `LLM_API_KEY` | A real model. Leave all three out for the free practice model | Your provider account. The model name has no `openai/` prefix |
+| `PRICE_INPUT_PER_M`, `PRICE_OUTPUT_PER_M` | `report.py` (otherwise every cost is 0) | The provider's pricing page, plain numbers such as `0.40` (no `$`) |
+| `SPENDING_LIMIT_USD` | `report.py` stops early when it is reached | Your choice |
+| `DATABASE_URL` | Accounts in PostgreSQL. Leave it out to use SQLite | RUNNING.md parts B2-B3 |
+| `JWT_SECRET`, `INTERNAL_SECRET` | The manual start, `report.py`, `evals/run.py --live` | Generated (step 6, or `python scripts\tidy_env.py --apply` fills empty ones) |
+| `LLM_MAX_RETRIES`, `LLM_TIMEOUT_SECONDS`, `LOG_LEVEL` | Optional: the same as the defaults | As shown |
+| `RATE_LIMIT_BACKEND`, `COOKIE_SECURE`, `TRUSTED_PROXIES` | Optional: the same as what `start.py` uses locally; Docker sets its own | As shown. If you run Redis locally, add `REDIS_URL=redis://localhost:6379/0` and change `RATE_LIMIT_BACKEND` to `redis` |
+| `GATEWAY_URL`, `MYSTERY_URL`, `KITCHEN_URL`, `QUIZ_URL` | Optional: saves `set` lines in the manual windows | As shown |
+
+**Leave these out of `.env`** even though `.env.example` lists them:
+
+- `SITE_URL` and `SMTP_*`: Docker Compose reads them from `.env`, and its own values (`https://arcade.localhost`,
+  the `mailpit` container) would be replaced. Locally, `start.py` sets `SITE_URL`, and reset mails go to Mailpit
+  on `127.0.0.1:1025` by default.
+- `ARCADE_MODE`, `ARCADE_DATA_DIR`, `LOG_DIR`, `CALL_LOG_PATH`, `NUXT_*`: the start scripts set them.
+- `FAKE_LEAKY`: only for the attack tests.
+
+A value set in `.env` also changes Docker for the names Docker reads (the `LLM_*` and `PRICE_*` settings and the
+two secrets): with `LLM_PROVIDER=openai` here, `docker compose up` uses the real model too.
+
+**Tidy a messy `.env`** (repeated names, empty lines, names the arcade does not read). This never prints a value
+**[Executed]**:
+
+```cmd
+python scripts\tidy_env.py
+```
+
+It lists what it would change, by name only. Then run it with `--apply`: it saves the old file as `.env.bak`
+(git-ignored), keeps the last non-empty value of each setting, and generates empty secrets. Restart the arcade
+afterwards, and delete `.env.bak` once everything works, because it still holds your key.
+
 ### How the services share settings
 
 | Setting | Who needs it | Where it comes from (automatic start) | Where it comes from (manual start) |

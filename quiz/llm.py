@@ -56,7 +56,10 @@ def get_model(step="default"):
 
     options = {"model": f"{LITELLM_PREFIX.get(provider, provider)}/{settings['LLM_MODEL']}",
                "timeout": float(setting("LLM_TIMEOUT_SECONDS", "30")),
-               "num_retries": int(setting("LLM_MAX_RETRIES", "2"))}
+               "num_retries": int(setting("LLM_MAX_RETRIES", "2")),
+               # Reasoning models (for example OpenAI's newest) accept only their default temperature: LiteLLM
+               # then drops the agent's tuned temperature instead of failing the call (Decision 123).
+               "drop_params": True}
     if settings["LLM_API_KEY"]:
         options["api_key"] = settings["LLM_API_KEY"]
     if settings["LLM_BASE_URL"]:
