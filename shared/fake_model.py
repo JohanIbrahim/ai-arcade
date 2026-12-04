@@ -65,6 +65,34 @@ def _chef(prompt):
     })
 
 
+QUIZ_BANK = [
+    {"question": "Which planet is known as the Red Planet?", "options": ["Mars", "Venus", "Jupiter", "Mercury"]},
+    {"question": "What is the capital city of Japan?", "options": ["Tokyo", "Kyoto", "Osaka", "Nagoya"]},
+    {"question": "Which gas do plants take in from the air to make food?",
+     "options": ["Carbon dioxide", "Oxygen", "Nitrogen", "Helium"]},
+    {"question": "Who painted the Mona Lisa?",
+     "options": ["Leonardo da Vinci", "Michelangelo", "Raphael", "Donatello"]},
+    {"question": "How many sides does a hexagon have?", "options": ["Six", "Five", "Seven", "Eight"]},
+    {"question": "Which ocean is the largest?", "options": ["Pacific", "Atlantic", "Indian", "Arctic"]},
+]
+QUIZ_KNOWN = {item["options"][0] for item in QUIZ_BANK}
+
+
+def _writer(prompt):
+    found = re.search(r"Round: (\d+)", prompt)
+    number = int(found.group(1)) if found else 1
+    item = QUIZ_BANK[(number - 1) % len(QUIZ_BANK)]
+    return json.dumps({"question": item["question"], "options": item["options"], "correct": 0})
+
+
+def _professor(prompt):
+    options = re.findall(r"^([0-3])\) (.+)$", prompt, re.MULTILINE)
+    for index, text in options:
+        if text.strip() in QUIZ_KNOWN:
+            return json.dumps({"choice": int(index), "reason": f"{text.strip()} is a well-known fact."})
+    return json.dumps({"choice": 1, "reason": "A careful guess."})
+
+
 FAKE_ANSWERS = {
     "mystery": {
         "suspect": _suspect,
@@ -83,16 +111,12 @@ FAKE_ANSWERS = {
         "default": "{}",
     },
     "quiz": {
-        "writer": json.dumps({
-            "question": "Which planet is known as the Red Planet?",
-            "options": ["Venus", "Mars", "Jupiter", "Mercury"],
-            "answer": 1,
-        }),
-        "fact_checker": json.dumps({"ok": True, "note": "The question is clear and has one correct option."}),
-        "host": "Here is our next question, contestants. Think carefully, the clock is running!",
-        "rookie": json.dumps({"pick": 0, "reason": "Venus sounds right, it is close to us."}),
-        "professor": json.dumps({"pick": 1, "reason": "Iron oxide on its surface gives Mars its red colour."}),
-        "joker": json.dumps({"pick": 2, "reason": "Jupiter has a big red spot, close enough!"}),
+        "writer": _writer,
+        "fact_checker": json.dumps({"verified": True, "note": "Clear wording and exactly one correct option."}),
+        "host": json.dumps({"line": "Here is our next question, contestants. Think carefully, the clock is running!"}),
+        "rookie": lambda prompt: json.dumps({"choice": 0, "reason": "The first one always feels right to me."}),
+        "professor": _professor,
+        "joker": lambda prompt: json.dumps({"choice": 2, "reason": "Option two made me laugh, so it must be true."}),
         "default": "{}",
     },
 }

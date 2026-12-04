@@ -1,0 +1,74 @@
+from fastapi import Depends
+from fastapi.responses import JSONResponse
+from pydantic import BaseModel, Field
+
+import rules
+from arcade import bind_host, from_gateway
+from engine import Store
+from service import error_body, make_app
+
+PORT = 8303
+
+store = None
+
+
+def get_store():
+    global store
+    if store is None:
+        store = Store()
+    return store
+
+
+def reset_store(path=None):
+    global store
+    if store is not None:
+        store.close()
+    store = Store(path)
+    return store
+
+
+class NewGameBody(BaseModel):
+    topic: str = Field(default="General Knowledge", max_length=200)
+
+
+class AnswerBody(BaseModel):
+    choice: int = Field(ge=0, le=3)
+
+
+app = make_app("quiz", purge=lambda player_id: get_store().purge(player_id))
+
+
+@app.exception_handler(rules.BadMove)
+async def on_bad_move(request, exc):
+    return JSONResponse(error_body(str(exc), "bad_move"), status_code=400)
+
+
+@app.post("/games", status_code=201)
+def new_game(body: NewGameBody, player: str = Depends(from_gateway)):
+    return get_store().new(player, body.topic)
+
+
+@app.get("/games/{game_id}")
+def get_game(game_id: str, player: str = Depends(from_gateway)):
+    return get_store().view(game_id, player)
+
+
+@app.post("/games/{game_id}/next")
+def next_round(game_id: str, player: str = Depends(from_gateway)):
+    return get_store().act(game_id, player, "next_round")
+
+
+@app.post("/games/{game_id}/answer")
+def answer(game_id: str, body: AnswerBody, player: str = Depends(from_gateway)):
+    return get_store().act(game_id, player, "answer", player, body.choice)
+
+
+@app.post("/games/{game_id}/finish")
+def finish(game_id: str, player: str = Depends(from_gateway)):
+    return get_store().act(game_id, player, "finish_round")
+
+
+if __name__ == "__main__":
+    import uvicorn
+
+    uvicorn.run(app, host=bind_host(), port=PORT)
