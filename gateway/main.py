@@ -5,11 +5,19 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
+import asyncio
+
+from sqlalchemy import text
+
 import accounts
 import config
 import limits
 import mailer
+import proxy
+import recorder
+import results
 import security
+from arcade import internal_only
 from db import User, get_db, init_db
 from security import signed_in
 from service import add_error_handlers, add_request_context, error_body
@@ -54,6 +62,15 @@ class DeleteBody(BaseModel):
     password: str = Field(max_length=LONG)
 
 
+class ResultBody(BaseModel):
+    game: str = Field(max_length=10)
+    player_id: str = Field(max_length=64)
+    game_ref: str = Field(max_length=64)
+    outcome: str = Field(max_length=10)
+    points: int = Field(ge=0, le=1_000_000)
+    effort: int = Field(ge=0, le=1_000_000)
+
+
 @asynccontextmanager
 async def lifespan(app):
     init_db()
@@ -87,8 +104,22 @@ def after_login(request: Request, response: Response, db, user):
 
 
 @app.get("/health")
-def health():
-    return {"status": "ok", "service": "gateway"}
+@app.get("/api/health")
+async def health(db: Session = Depends(get_db)):
+    try:
+        db.execute(text("SELECT 1"))
+        database = True
+    except Exception:
+        database = False
+    try:
+        limiter = bool(limits.store.ping())
+    except Exception:
+        limiter = False
+    up = await asyncio.gather(*(proxy.ping(game) for game in results.GAMES))
+    games = {game: {"available": available} for game, available in zip(results.GAMES, up)}
+    status = "ok" if database and limiter and all(up) else "degraded"
+    return {"status": status, "service": "gateway", "database": database,
+            "rate_limiter": {"backend": limits.store.name, "available": limiter}, "games": games}
 
 
 @app.post("/auth/register", status_code=201)
@@ -173,9 +204,73 @@ def change_username(body: ChangeUsernameBody, user: User = Depends(signed_in), d
 
 
 @app.delete("/auth/account")
-def delete_account(body: DeleteBody, request: Request, response: Response, user: User = Depends(signed_in),
+async def delete_account(body: DeleteBody, request: Request, response: Response, user: User = Depends(signed_in),
                    db: Session = Depends(get_db)):
     user = db.get(User, user.id)
+    game_id = user.game_id
     accounts.delete_account(db, user, body.password)
+    results.invalidate()
+    await proxy.purge_player(game_id)
     security.clear_session_cookies(request, response)
     return {"message": "Your account and its data are deleted."}
+
+
+@app.post("/internal/results", dependencies=[Depends(internal_only)])
+def internal_results(body: ResultBody, db: Session = Depends(get_db)):
+    try:
+        row, created = results.record_result(db, body.player_id, body.game, body.game_ref, body.outcome,
+                                             body.points, body.effort)
+    except results.ResultError as error:
+        return JSONResponse(error_body(f"Result refused: {error}.", "bad_result"), status_code=400)
+    return {"recorded": True, "created": created}
+
+
+@app.get("/leaderboard/{game}")
+@app.get("/api/leaderboard/{game}")
+def leaderboard(game: str, user: User = Depends(signed_in), db: Session = Depends(get_db)):
+    if game not in results.GAMES:
+        return JSONResponse(error_body("Not found.", "not_found"), status_code=404)
+    limits.take("leaderboard", user.game_id)
+    return JSONResponse(results.board(db, game, user.id), headers={"Cache-Control": "no-store"})
+
+
+async def body_of(request):
+    raw = await request.body()
+    if not raw:
+        return None
+    if len(raw) > 16_384:
+        return "too_large"
+    try:
+        import json
+
+        return json.loads(raw)
+    except ValueError:
+        return "bad_json"
+
+
+@app.api_route("/games/{game}/{path:path}", methods=["GET", "POST"])
+@app.api_route("/api/games/{game}/{path:path}", methods=["GET", "POST"])
+async def play(game: str, path: str, request: Request, user: User = Depends(signed_in)):
+    method = request.method.upper()
+    if game not in proxy.SERVICES or not proxy.allowed(game, path, method):
+        return JSONResponse(error_body("Not found.", "not_found"), status_code=404)
+    body = await body_of(request)
+    if body == "too_large":
+        return JSONResponse(error_body("That request is too large.", "too_large"), status_code=413)
+    if body == "bad_json":
+        return JSONResponse(error_body("Send a JSON body.", "invalid_input"), status_code=422)
+    if method == "POST":
+        limits.take("new_game" if proxy.is_new_game(path, method) else "action", user.game_id)
+        limits.take_daily_model_action(user.game_id)
+    else:
+        limits.take("read", user.game_id)
+    request_id = recorder.current_request_id.get()
+    run_number = request.headers.get("x-run-number")
+    run_number = run_number if run_number and run_number.isdigit() else None
+    if path.strip("/").endswith("ask/stream"):
+        return await proxy.forward_stream(game, path, method, user, body, request_id, run_number)
+    response = await proxy.forward(game, path, method, user, body, request_id, run_number)
+    tokens = getattr(response, "model_tokens", 0)
+    if tokens:
+        limits.record_daily_tokens(user.game_id, tokens)
+    return response

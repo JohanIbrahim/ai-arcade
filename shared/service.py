@@ -1,4 +1,5 @@
 import logging
+import re
 import secrets
 
 from fastapi import Depends, FastAPI, Request
@@ -11,6 +12,7 @@ import recorder
 from arcade import internal_only, is_fake, llm_settings
 
 log = logging.getLogger("arcade.service")
+REQUEST_ID = re.compile(r"[A-Za-z0-9_-]{1,64}")
 
 STATUS_CODES = {
     400: "bad_request", 401: "not_signed_in", 403: "forbidden", 404: "not_found",
@@ -66,10 +68,19 @@ def add_error_handlers(app):
                             status_code=500)
 
 
-def add_request_context(app):
+def clean_request_id(value):
+    return value if value and REQUEST_ID.fullmatch(value) else new_request_id()
+
+
+def tokens_for(request_id):
+    return sum(int(call.get("input_tokens") or 0) + int(call.get("output_tokens") or 0)
+               for call in recorder.get_calls() if call.get("request_id") == request_id)
+
+
+def add_request_context(app, count_tokens=False):
     @app.middleware("http")
     async def context_middleware(request: Request, call_next):
-        request_id = request.headers.get("x-request-id") or new_request_id()
+        request_id = clean_request_id(request.headers.get("x-request-id"))
         run = request.headers.get("x-run-number") or None
         player = request.headers.get("x-player-id") or None
         tokens = (recorder.current_request_id.set(request_id), recorder.current_run.set(run),
@@ -81,6 +92,8 @@ def add_request_context(app):
             recorder.current_run.reset(tokens[1])
             recorder.current_player.reset(tokens[2])
         response.headers["x-request-id"] = request_id
+        if count_tokens:
+            response.headers["x-model-tokens"] = str(tokens_for(request_id))
         return response
 
 
@@ -88,7 +101,7 @@ def make_app(game, purge=None):
     app = FastAPI(title=f"AI Arcade {game}", docs_url=None, redoc_url=None, openapi_url=None)
     add_error_handlers(app)
 
-    add_request_context(app)
+    add_request_context(app, count_tokens=True)
 
     @app.get("/health")
     def health():

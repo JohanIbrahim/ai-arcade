@@ -41,6 +41,7 @@ LIMITS = {
     "action": (30, 60),
     "new_game": (10, 3600),
     "leaderboard": (30, 60),
+    "read": (120, 60),
 }
 DAILY_MODEL_ACTIONS = 300
 DAILY_MODEL_TOKENS = 200000
