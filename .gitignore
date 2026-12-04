@@ -34,3 +34,7 @@ reference/
 
 # Raw report data only. reports/ and evals/results/ themselves are committed (Decision 1).
 reports/raw/
+
+# Local tooling output
+*.log
+.arcade_pids.json

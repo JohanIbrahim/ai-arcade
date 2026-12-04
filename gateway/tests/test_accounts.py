@@ -7,7 +7,7 @@ from sqlalchemy.exc import IntegrityError
 
 import accounts
 import config
-from conftest import OTHER_PASSWORD, PASSWORD, token_from
+from conftest import OTHER_PASSWORD, PASSWORD, sign_in, token_from
 from db import RefreshToken, ResetToken, User, now
 
 
@@ -256,48 +256,55 @@ def test_token_version_changes_after_reset(db, user):
 
 # ---- Change and delete ------------------------------------------------------
 
+def test_change_routes_need_a_session(client, user):
+    assert client.post("/auth/change-password", json={"current_password": PASSWORD, "new_password": OTHER_PASSWORD,
+                                                      "new_password_again": OTHER_PASSWORD}).status_code == 401
+    assert client.post("/auth/change-username", json={"current_password": PASSWORD,
+                                                      "username": "new_name"}).status_code == 401
+    assert client.request("DELETE", "/auth/account", json={"password": PASSWORD}).status_code == 401
+
+
 def test_change_password_needs_current_password(client, db, user):
+    sign_in(client)
     wrong = client.post("/auth/change-password", json={
-        "email": "ada@example.com", "current_password": "Wrong-Password-99",
-        "new_password": OTHER_PASSWORD, "new_password_again": OTHER_PASSWORD})
+        "current_password": "Wrong-Password-99", "new_password": OTHER_PASSWORD, "new_password_again": OTHER_PASSWORD})
     assert wrong.status_code == 403 and wrong.json()["code"] == "bad_credentials"
     right = client.post("/auth/change-password", json={
-        "email": "ada@example.com", "current_password": PASSWORD,
-        "new_password": OTHER_PASSWORD, "new_password_again": OTHER_PASSWORD})
+        "current_password": PASSWORD, "new_password": OTHER_PASSWORD, "new_password_again": OTHER_PASSWORD})
     assert right.status_code == 200
     db.refresh(user)
     assert user.token_version == 1
+    assert client.get("/api/me").status_code == 200
     assert client.post("/auth/login", json={"email": "ada@example.com", "password": OTHER_PASSWORD}).status_code == 200
 
 
 def test_change_username_needs_current_password(client, db, user):
-    wrong = client.post("/auth/change-username", json={
-        "email": "ada@example.com", "current_password": "Wrong-Password-99", "username": "new_name"})
+    sign_in(client)
+    wrong = client.post("/auth/change-username", json={"current_password": "Wrong-Password-99", "username": "new_name"})
     assert wrong.status_code == 403
-    right = client.post("/auth/change-username", json={
-        "email": "ada@example.com", "current_password": PASSWORD, "username": "new_name"})
+    right = client.post("/auth/change-username", json={"current_password": PASSWORD, "username": "new_name"})
     assert right.status_code == 200 and right.json() == {"username": "new_name", "game_id": user.game_id}
 
 
 def test_change_username_to_taken_name_refused(client, db, user):
     accounts.register(db, "b@example.com", "Bob_B", OTHER_PASSWORD, OTHER_PASSWORD)
-    reply = client.post("/auth/change-username", json={
-        "email": "ada@example.com", "current_password": PASSWORD, "username": "bob_b"})
+    sign_in(client)
+    reply = client.post("/auth/change-username", json={"current_password": PASSWORD, "username": "bob_b"})
     assert reply.status_code == 409 and reply.json()["code"] == "taken"
 
 
 def test_delete_needs_current_password_and_cascades(client, db, user):
     accounts.request_reset(db, "ada@example.com", send=lambda to, link: None)
-    db.add(RefreshToken(token_hash="r" * 64, user_id=user.id, family_id="f", expires_at=now() + timedelta(days=7)))
-    db.commit()
-    wrong = client.request("DELETE", "/auth/account", json={"email": "ada@example.com", "password": "Wrong-Pass-123"})
+    sign_in(client)
+    wrong = client.request("DELETE", "/auth/account", json={"password": "Wrong-Pass-123"})
     assert wrong.status_code == 403
-    right = client.request("DELETE", "/auth/account", json={"email": "ada@example.com", "password": PASSWORD})
+    right = client.request("DELETE", "/auth/account", json={"password": PASSWORD})
     assert right.status_code == 200
     db.expire_all()
     assert db.scalars(select(User)).all() == []
     assert db.scalars(select(ResetToken)).all() == []
     assert db.scalars(select(RefreshToken)).all() == []
+    assert client.get("/api/me").status_code == 401
 
 
 # ---- Error shape ------------------------------------------------------------

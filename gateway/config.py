@@ -29,3 +29,21 @@ SITE_URL = setting("SITE_URL", "http://localhost:3100")
 GAME_ID_PREFIX = "TQ-"
 GAME_ID_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
 GAME_ID_LENGTH = 8
+
+ACCESS_MINUTES = 15
+REFRESH_DAYS = 7
+JWT_ALGORITHM = "HS256"
+MIN_JWT_SECRET_BYTES = 32
+LIMITS = {
+    "login": (5, 900),
+    "register": (10, 3600),
+    "forgot": (3, 3600),
+    "action": (30, 60),
+    "new_game": (10, 3600),
+    "leaderboard": (30, 60),
+}
+DAILY_MODEL_ACTIONS = 300
+DAILY_MODEL_TOKENS = 200000
+ACCESS_COOKIE = "access_token"
+REFRESH_COOKIE = "refresh_token"
+COOKIE_REFRESH_PATH = setting("COOKIE_REFRESH_PATH", "/api/auth/refresh")
