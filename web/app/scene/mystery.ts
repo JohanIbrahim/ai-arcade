@@ -20,8 +20,12 @@ const WALL_H = 1.7
 const GOLD = 0xf5b942
 
 type Theme = 'study' | 'conservatory' | 'library' | 'cellar' | 'parlour'
-const FLOORS: Record<Theme, number> = { study: 0x5a3d2b, conservatory: 0x5f6f5a, library: 0x4a2f2a, cellar: 0x45434a, parlour: 0x4a3f52 }
-const WALLS: Record<Theme, number> = { study: 0x6e5a4c, conservatory: 0x8fa39a, library: 0x5b4a44, cellar: 0x5a5660, parlour: 0x5e5468 }
+// A warm Victorian palette: oiled wood floors, patterned wallpaper tones above dark wainscoting.
+const FLOORS: Record<Theme, number> = { study: 0x6b4428, conservatory: 0x7d806a, library: 0x5a3626, cellar: 0x5a534b, parlour: 0x6a4434 }
+const WALLS: Record<Theme, number> = { study: 0x7c3f34, conservatory: 0x9fb59a, library: 0x3f5f4a, cellar: 0x6e655b, parlour: 0x6e4f72 }
+const PANEL = 0x4a2e1d
+const TRIM = 0xc89a52
+const MOONLIGHT = 0x7f97d8
 
 /** Furniture is picked from the public room name only. */
 function themeOf(name: string): Theme {
@@ -33,11 +37,21 @@ function themeOf(name: string): Theme {
   return 'parlour'
 }
 
-// Suspect looks vary by position in the public list only (never by anything secret).
-const COATS = [0x9c3b3b, 0x2f4f7a, 0x6d4a8c, 0x3f6b46, 0xb08a3e, 0x7a4a5e]
-const SKIN = [0xe9c9a8, 0xd6a77f, 0xf0d5bb, 0xb98a63, 0xe2bd98, 0xc8966d]
-const HATS = ['bun', 'top', 'none', 'cap', 'bowler', 'none'] as const
-const SHAPES = ['dress', 'coat', 'dress', 'coat', 'coat', 'dress'] as const
+// Costumes vary by position in the public suspect list only (never by anything secret), so every suspect is a
+// distinct, recognisable silhouette: hat, outfit and a hand prop.
+interface Costume {
+  coat: number, accent: number, skin: number, hair: number, dress: boolean, height: number, trim: number
+  hat: 'bun' | 'top' | 'wide' | 'cap' | 'bowler' | 'maid'
+  prop: 'fan' | 'cane' | 'pearls' | 'lantern' | 'watch' | 'tray'
+}
+const COSTUMES: Costume[] = [
+  { coat: 0x9c2f3a, accent: 0xeed8b8, skin: 0xf0d2b6, hair: 0x5a3220, dress: true, height: 0.97, trim: 0xd9b45a, hat: 'bun', prop: 'fan' },
+  { coat: 0x233a5e, accent: 0xf1ede4, skin: 0xd8a983, hair: 0x2a221c, dress: false, height: 1.07, trim: 0xd9b45a, hat: 'top', prop: 'cane' },
+  { coat: 0x5b3a7a, accent: 0xf3efe6, skin: 0xf2dcc6, hair: 0x1f1a18, dress: true, height: 1.0, trim: 0xc9a3e6, hat: 'wide', prop: 'pearls' },
+  { coat: 0x3d6142, accent: 0xefe7d2, skin: 0xc28f66, hair: 0x6b4a2e, dress: false, height: 1.02, trim: 0x8a6a3a, hat: 'cap', prop: 'lantern' },
+  { coat: 0xa67c32, accent: 0xf1ede4, skin: 0xe6bf9a, hair: 0x7a7066, dress: false, height: 1.04, trim: 0x5a3a1e, hat: 'bowler', prop: 'watch' },
+  { coat: 0x23212b, accent: 0xf7f4ee, skin: 0xd4a27c, hair: 0x3a2a20, dress: true, height: 0.95, trim: 0xf7f4ee, hat: 'maid', prop: 'tray' },
+]
 
 function build(engine: SceneEngine, state: any, focus: MysteryFocus) {
   const t = <T extends { dispose: () => void }>(x: T) => engine.tracker.track(x)
@@ -63,24 +77,52 @@ function build(engine: SceneEngine, state: any, focus: MysteryFocus) {
 
   const root = new THREE.Group()
   engine.scene.add(root)
-  engine.scene.fog = new THREE.Fog(0x0e0b16, 20, 38)
+  engine.scene.fog = new THREE.Fog(0x140c10, 22, 40)
+  const lampColor = 0xffc27a
 
-  // ---- light: cool moonlight through the open front, warm lamps inside each room ----
-  engine.scene.add(new THREE.HemisphereLight(0x7f90d8, 0x1a1420, 0.75))
-  const moon = new THREE.DirectionalLight(0xb9c8ff, 1.5)
-  moon.position.set(-7, 12, 9)
-  moon.castShadow = shadows
-  moon.shadow.mapSize.set(1024, 1024)
-  Object.assign(moon.shadow.camera, { left: -11, right: 11, top: 9, bottom: -9, near: 1, far: 40 })
-  moon.shadow.bias = -0.0005
-  engine.scene.add(moon)
+  // ---- light: warm lamplight inside, a soft moonlit rim from the tall windows behind ----
+  engine.scene.add(new THREE.HemisphereLight(0xffd6a6, 0x24140f, 0.6))
+  const key = new THREE.DirectionalLight(0xffe0b8, 1.15)
+  key.position.set(-7, 12, 9)
+  key.castShadow = shadows
+  key.shadow.mapSize.set(1024, 1024)
+  Object.assign(key.shadow.camera, { left: -11, right: 11, top: 9, bottom: -9, near: 1, far: 40 })
+  key.shadow.bias = -0.0005
+  engine.scene.add(key)
+  const rim = new THREE.DirectionalLight(MOONLIGHT, 0.55)
+  rim.position.set(4, 8, -12)
+  engine.scene.add(rim)
 
-  // ---- the house: plinth, hall floor, back wall ----
-  root.add(box(16, 0.4, 12, 0x1c1824, 0, -0.2, 0))
-  const hallRug = box(3.2, 0.04, 9.6, 0x5c2430, 0, 0.02, 0.2)
+  // ---- the house shell: plinth with a brass edge, parquet hall, tall back wall with windows and a balcony ----
+  const shell = new THREE.Group()
+  root.add(shell)
+  shell.add(box(16.2, 0.4, 12.2, 0x24170f, 0, -0.2, 0), box(16.3, 0.06, 12.3, TRIM, 0, -0.02, 0))
+  shell.add(box(3.4, 0.05, 10, 0x6a4428, 0, 0.03, 0.2))
+  const rugBorder = box(3.0, 0.03, 9.4, 0xb8893a, 0, 0.06, 0.2)
+  const hallRug = box(2.7, 0.04, 9.1, 0x7a2430, 0, 0.07, 0.2)
+  rugBorder.castShadow = false
   hallRug.castShadow = false
-  root.add(hallRug)
-  root.add(box(16, WALL_H + 0.5, 0.25, 0x3a3344, 0, (WALL_H + 0.5) / 2, -5.1))
+  shell.add(rugBorder, hallRug)
+  const BACK_H = 3.5
+  shell.add(box(16.2, BACK_H, 0.25, 0x4a2c2c, 0, BACK_H / 2, -5.15),           // wallpaper
+    box(16.2, 0.9, 0.3, PANEL, 0, 0.45, -5.12), box(16.2, 0.06, 0.34, TRIM, 0, 0.92, -5.1),
+    box(16.2, 0.12, 0.34, TRIM, 0, BACK_H, -5.1))
+  const pane = mat(MOONLIGHT, { emissive: MOONLIGHT, emissiveIntensity: 0.55, roughness: 0.3 })
+  for (const wx of [-5.4, 0, 5.4]) {                                          // tall arched windows above the gallery
+    shell.add(box(1.2, 1.0, 0.08, 0x2f1d12, wx, 2.95, -5.0), box(1.0, 0.85, 0.06, pane, wx, 2.95, -4.97),
+      box(0.05, 0.85, 0.08, 0x2f1d12, wx, 2.95, -4.94), box(1.0, 0.05, 0.08, 0x2f1d12, wx, 2.95, -4.94))
+    const arch = new THREE.Mesh(t(new THREE.CircleGeometry(0.5, 16, 0, Math.PI)), pane)
+    arch.position.set(wx, 3.45, -4.96)
+    shell.add(arch)
+  }
+  // The gallery balcony: a shallow walkway along the back wall with a rail on turned balusters.
+  shell.add(box(16.2, 0.12, 0.55, 0x5a3820, 0, 2.3, -4.8), box(16.2, 0.16, 0.06, TRIM, 0, 2.22, -4.52),
+    box(16.2, 0.07, 0.1, 0x5a3820, 0, 2.78, -4.55))
+  for (const bx of [-6.5, -2.2, 2.2, 6.5]) shell.add(box(0.12, 0.35, 0.4, PANEL, bx, 2.06, -4.85))
+  const balusters = new THREE.InstancedMesh(t(new THREE.CylinderGeometry(0.03, 0.04, 0.46, 6)), mat(0xd6b06a, { roughness: 0.5 }), 54)
+  const place = new THREE.Matrix4()
+  for (let i = 0; i < 54; i += 1) balusters.setMatrixAt(i, place.makeTranslation(-7.95 + i * 0.3, 2.53, -4.55))
+  shell.add(balusters)
 
   // A gold outline drawn as four thin bars: used for the selected room, suspect base and desk.
   const goldMat = mat(GOLD, { emissive: GOLD, emissiveIntensity: 0.7, roughness: 0.4 })
@@ -105,7 +147,6 @@ function build(engine: SceneEngine, state: any, focus: MysteryFocus) {
   interface RoomBits { floor: THREE.Mesh, ring: THREE.Group, marker: THREE.Group, lamp: THREE.PointLight }
   const roomBits = new Map<string, RoomBits>()
   const rooms: any[] = (state?.rooms ?? []).slice(0, ROOM_SPOTS.length)
-  const lampColor = 0xffc27a
   rooms.forEach((room, index) => {
     const [x, z] = ROOM_SPOTS[index]!
     const theme = themeOf(room.name)
@@ -115,22 +156,37 @@ function build(engine: SceneEngine, state: any, focus: MysteryFocus) {
 
     const floor = box(ROOM_W, 0.16, ROOM_D, FLOORS[theme], 0, 0.08, 0)
     group.add(floor)
-    // Cutaway walls: the far side and the outer side only, so the camera always sees in.
+    // Cutaway walls: the far side and the outer side only, so the camera always sees in. Each wall is
+    // wallpaper above dark wood wainscoting, with a chair rail and a crown moulding.
     const outer = x < 0 ? -1 : 1
-    group.add(box(ROOM_W, WALL_H, 0.18, WALLS[theme], 0, WALL_H / 2 + 0.16, -ROOM_D / 2))
-    group.add(box(0.18, WALL_H, ROOM_D, WALLS[theme], outer * ROOM_W / 2, WALL_H / 2 + 0.16, 0))
+    const top = WALL_H + 0.16
+    group.add(box(ROOM_W, WALL_H, 0.18, WALLS[theme], 0, WALL_H / 2 + 0.16, -ROOM_D / 2),
+      box(ROOM_W, 0.72, 0.22, PANEL, 0, 0.52, -ROOM_D / 2), box(ROOM_W, 0.05, 0.26, TRIM, 0, 0.9, -ROOM_D / 2),
+      box(ROOM_W + 0.1, 0.09, 0.28, TRIM, 0, top, -ROOM_D / 2))
+    group.add(box(0.18, WALL_H, ROOM_D, WALLS[theme], outer * ROOM_W / 2, WALL_H / 2 + 0.16, 0),
+      box(0.22, 0.72, ROOM_D, PANEL, outer * ROOM_W / 2, 0.52, 0), box(0.26, 0.05, ROOM_D, TRIM, outer * ROOM_W / 2, 0.9, 0),
+      box(0.28, 0.09, ROOM_D + 0.1, TRIM, outer * ROOM_W / 2, top, 0))
+    // A moonlit window in the outer wall.
+    const wx = outer * (ROOM_W / 2 - 0.1)
+    group.add(box(0.06, 0.82, 1.1, 0x2f1d12, wx, 1.32, 0.55), box(0.05, 0.7, 0.95, pane, wx - outer * 0.02, 1.32, 0.55),
+      box(0.07, 0.04, 0.95, 0x2f1d12, wx - outer * 0.03, 1.32, 0.55))
     // A low skirting on the hall side marks the doorway without hiding the room.
-    group.add(box(0.14, 0.35, ROOM_D * 0.3, WALLS[theme], -outer * ROOM_W / 2, 0.33, -ROOM_D * 0.35))
-    group.add(box(0.14, 0.35, ROOM_D * 0.3, WALLS[theme], -outer * ROOM_W / 2, 0.33, ROOM_D * 0.35))
+    group.add(box(0.14, 0.35, ROOM_D * 0.3, PANEL, -outer * ROOM_W / 2, 0.33, -ROOM_D * 0.35))
+    group.add(box(0.14, 0.35, ROOM_D * 0.3, PANEL, -outer * ROOM_W / 2, 0.33, ROOM_D * 0.35))
 
     furnish(group, theme, outer)
 
-    const lamp = new THREE.PointLight(lampColor, 9, 6.5, 1.6)
-    lamp.position.set(outer * 1.6, 1.9, -1.1)
+    // A standing lamp with a glowing shade is the room's warm light.
+    const lamp = new THREE.PointLight(lampColor, 10, 7, 1.5)
+    lamp.position.set(outer * 1.6, 1.75, -1.1)
     group.add(lamp)
-    const bulb = new THREE.Mesh(t(new THREE.SphereGeometry(0.11, 10, 8)), mat(lampColor, { emissive: lampColor, emissiveIntensity: 1.4 }))
-    bulb.position.copy(lamp.position)
-    group.add(bulb)
+    const shade = cyl(0.14, 0.27, 0.28, mat(0xffd08a, { emissive: 0xffb860, emissiveIntensity: 0.9 }), 14)
+    shade.position.set(outer * 1.6, 1.72, -1.1)
+    const pole = cyl(0.025, 0.025, 1.5, 0x8a6a3a, 6)
+    pole.position.set(outer * 1.6, 0.92, -1.1)
+    const foot = cyl(0.16, 0.19, 0.05, 0x8a6a3a, 12)
+    foot.position.set(outer * 1.6, 0.19, -1.1)
+    group.add(shade, pole, foot)
 
     const ring = outline(ROOM_W + 0.15, ROOM_D + 0.15)
     ring.position.y = 0.2
@@ -148,6 +204,9 @@ function build(engine: SceneEngine, state: any, focus: MysteryFocus) {
     group.add(marker)
 
     engine.makePickable(floor, { kind: 'room', id: room.id, label: `Room: ${room.name}` })
+    // A revealed clue marker selects its room, like the floor: the notebook shows what was found there.
+    engine.makePickable(marker, { kind: 'room', id: room.id, label: `Clue found in the ${room.name}` })
+    engine.mergeStatic(group, [floor, ring, marker])
     roomBits.set(room.id, { floor, ring, marker, lamp })
   })
 
@@ -219,58 +278,101 @@ function build(engine: SceneEngine, state: any, focus: MysteryFocus) {
   clock.add(box(0.6, 2.0, 0.4, 0x3e2a1d, 0, 1.0, 0), box(0.44, 0.44, 0.05, 0xe8dcc0, 0, 1.6, 0.22),
     box(0.04, 0.18, 0.02, 0x1a1414, 0, 1.68, 0.26), box(0.2, 0.4, 0.04, 0x8a7a50, 0, 0.8, 0.21))
   clock.position.set(0, 0, -4.7)
-  root.add(clock)
+  shell.add(clock)
   for (const sx of [-1.4, 1.4]) {
     const sconce = new THREE.Mesh(t(new THREE.SphereGeometry(0.09, 8, 6)), mat(lampColor, { emissive: lampColor, emissiveIntensity: 1.2 }))
     sconce.position.set(sx, 1.7, -4.9)
-    root.add(sconce)
+    shell.add(sconce)
   }
+  engine.mergeStatic(shell)
   const hallLight = new THREE.PointLight(lampColor, 5, 7, 1.6)
   hallLight.position.set(0, 2.6, -2.5)
   root.add(hallLight)
 
-  // ---- suspects: stylized figures gathered in the hall, an equal arc, facing the viewer ----
+  // ---- suspects: costumed figures gathered in the hall, facing the viewer ----
+  const sphere = (r: number, color: number | THREE.Material, x = 0, y = 0, z = 0, ws = 14, hs = 10) => {
+    const mesh = new THREE.Mesh(t(new THREE.SphereGeometry(r, ws, hs)), typeof color === 'number' ? mat(color) : color)
+    mesh.position.set(x, y, z)
+    mesh.castShadow = shadows
+    return mesh
+  }
+  const at = <M extends THREE.Object3D>(mesh: M, x: number, y: number, z = 0, rx = 0, rz = 0) => {
+    mesh.position.set(x, y, z)
+    mesh.rotation.set(rx, 0, rz)
+    return mesh
+  }
+  function dress(c: Costume): THREE.Object3D[] {
+    const parts: THREE.Object3D[] = []
+    const trousers = 0x1e1a20
+    if (c.dress) {
+      parts.push(at(cyl(0.22, 0.52, 0.95, c.coat, 16), 0, 0.5), at(cyl(0.53, 0.55, 0.06, c.trim, 16), 0, 0.05),
+        at(cyl(0.19, 0.23, 0.5, c.coat, 14), 0, 1.15))
+    } else {
+      parts.push(at(cyl(0.09, 0.08, 0.62, trousers, 8), -0.12, 0.33), at(cyl(0.09, 0.08, 0.62, trousers, 8), 0.12, 0.33),
+        at(box(0.14, 0.07, 0.24, 0x141014), -0.12, 0.04, 0.05), at(box(0.14, 0.07, 0.24, 0x141014), 0.12, 0.04, 0.05),
+        at(cyl(0.26, 0.33, 0.82, c.coat, 12), 0, 0.98),                       // frock coat with tails
+        at(box(0.17, 0.42, 0.05, c.accent, 0, 0, 0), 0, 1.13, 0.27),           // shirt front
+        at(box(0.08, 0.1, 0.03, c.trim, 0, 0, 0), 0, 1.3, 0.3))                // cravat
+    }
+    const width = c.dress ? 0.27 : 0.33
+    parts.push(at(box(c.dress ? 0.5 : 0.64, 0.14, 0.32, c.coat), 0, 1.38),
+      at(cyl(0.065, 0.08, 0.62, c.coat, 8), -width, 1.08, 0, 0, -0.12), at(cyl(0.065, 0.08, 0.62, c.coat, 8), width, 1.08, 0, 0, 0.12),
+      sphere(0.07, c.skin, -width - 0.04, 0.76), sphere(0.07, c.skin, width + 0.04, 0.76),
+      at(cyl(0.07, 0.08, 0.12, c.skin, 8), 0, 1.5), sphere(0.2, c.skin, 0, 1.68, 0, 18, 14),
+      sphere(0.028, 0x1a1414, -0.07, 1.71, 0.18, 6, 4), sphere(0.028, 0x1a1414, 0.07, 1.71, 0.18, 6, 4))
+    const hair = new THREE.Mesh(t(new THREE.SphereGeometry(0.212, 16, 8, 0, Math.PI * 2, 0, Math.PI / 2.1)), mat(c.hair))
+    parts.push(at(hair, 0, 1.7, -0.02, -0.25))
+    const dark = 0x15121a
+    if (c.hat === 'top') {
+      parts.push(at(cyl(0.3, 0.3, 0.03, dark, 18), 0, 1.86), at(cyl(0.18, 0.18, 0.36, dark, 18), 0, 2.05),
+        at(cyl(0.186, 0.186, 0.06, c.trim, 18), 0, 1.91))
+    } else if (c.hat === 'bowler') {
+      const dome = new THREE.Mesh(t(new THREE.SphereGeometry(0.19, 16, 8, 0, Math.PI * 2, 0, Math.PI / 2)), mat(dark))
+      parts.push(at(cyl(0.27, 0.27, 0.03, dark, 18), 0, 1.85), at(dome, 0, 1.86),
+        at(box(0.14, 0.03, 0.03, c.hair), 0, 1.6, 0.19))                       // moustache
+    } else if (c.hat === 'cap') {
+      parts.push(at(cyl(0.22, 0.23, 0.1, 0x4a4036, 16), 0, 1.86), at(box(0.22, 0.025, 0.16, 0x4a4036), 0, 1.83, 0.2))
+    } else if (c.hat === 'wide') {
+      const feather = box(0.04, 0.32, 0.02, c.trim)
+      parts.push(at(cyl(0.42, 0.42, 0.025, c.coat, 20), 0, 1.86), at(cyl(0.17, 0.2, 0.15, c.coat, 16), 0, 1.94),
+        at(feather, 0.17, 2.04, 0, 0, -0.5))
+    } else if (c.hat === 'bun') {
+      parts.push(sphere(0.12, c.hair, 0, 1.86, -0.1))
+    } else {
+      parts.push(at(box(0.3, 0.07, 0.15, c.accent), 0, 1.87, -0.02),
+        at(box(0.38, 0.62, 0.03, c.accent), 0, 0.62, 0.4, -0.3))               // apron
+    }
+    const hand = width + 0.06
+    if (c.prop === 'fan') parts.push(at(box(0.26, 0.17, 0.02, c.trim), hand, 0.84, 0.12, 0, 0.4))
+    if (c.prop === 'cane') parts.push(at(cyl(0.025, 0.025, 0.8, 0x2a1a10, 6), hand + 0.04, 0.42, 0.08), sphere(0.05, c.trim, hand + 0.04, 0.84, 0.08))
+    if (c.prop === 'pearls') {
+      const pearls = new THREE.Mesh(t(new THREE.TorusGeometry(0.14, 0.022, 6, 18)), mat(0xf6f1e6, { roughness: 0.3 }))
+      parts.push(at(pearls, 0, 1.44, 0.03, Math.PI / 2 - 0.2))
+    }
+    if (c.prop === 'lantern') {
+      parts.push(at(box(0.13, 0.17, 0.13, mat(0xffc66b, { emissive: 0xffa640, emissiveIntensity: 1.1 })), hand, 0.6, 0.1),
+        at(box(0.15, 0.03, 0.15, 0x2a1a10), hand, 0.7, 0.1))
+    }
+    if (c.prop === 'watch') parts.push(sphere(0.045, c.trim, 0.14, 1.05, 0.3, 10, 6), at(box(0.16, 0.012, 0.012, c.trim), 0.06, 1.1, 0.3))
+    if (c.prop === 'tray') parts.push(at(cyl(0.18, 0.18, 0.02, 0xcfd3d8, 16), hand, 0.98, 0.16))
+    return parts
+  }
+
   interface FigureBits { group: THREE.Group, ring: THREE.Group }
   const figures = new Map<string, FigureBits>()
   const suspects: any[] = state?.suspects ?? []
   suspects.forEach((suspect, index) => {
+    const costume = COSTUMES[index % COSTUMES.length]!
     const figure = new THREE.Group()
-    const coat = COATS[index % COATS.length]!
-    const skin = SKIN[index % SKIN.length]!
-    const shape = SHAPES[index % SHAPES.length]
-    const body = shape === 'dress' ? cyl(0.2, 0.5, 1.15, coat, 12) : cyl(0.3, 0.36, 1.15, coat, 8)
-    body.position.y = 0.62
-    const shoulders = box(shape === 'dress' ? 0.5 : 0.7, 0.16, 0.34, coat, 0, 1.18, 0)
-    const head = new THREE.Mesh(t(new THREE.SphereGeometry(0.24, 16, 12)), mat(skin))
-    head.position.y = 1.48
-    head.castShadow = shadows
-    figure.add(body, shoulders, head)
-    const hat = HATS[index % HATS.length]
-    const hatColor = 0x1d1a22
-    if (hat === 'top') {
-      const brim = cyl(0.32, 0.32, 0.04, hatColor, 16); brim.position.y = 1.66
-      const crown = cyl(0.2, 0.2, 0.36, hatColor, 16); crown.position.y = 1.86
-      figure.add(brim, crown)
-    } else if (hat === 'bowler') {
-      const brim = cyl(0.3, 0.3, 0.04, hatColor, 16); brim.position.y = 1.65
-      const dome = new THREE.Mesh(t(new THREE.SphereGeometry(0.21, 14, 8, 0, Math.PI * 2, 0, Math.PI / 2)), mat(hatColor))
-      dome.position.y = 1.66
-      figure.add(brim, dome)
-    } else if (hat === 'cap') {
-      const cap = cyl(0.25, 0.26, 0.12, 0x4a4036, 14); cap.position.y = 1.68
-      figure.add(cap, box(0.24, 0.03, 0.18, 0x4a4036, 0, 1.64, 0.26))
-    } else if (hat === 'bun') {
-      const bun = new THREE.Mesh(t(new THREE.SphereGeometry(0.14, 12, 8)), mat(0x5a3a26))
-      bun.position.set(0, 1.62, -0.14)
-      figure.add(bun)
-    }
+    const body = new THREE.Group()
+    body.add(...dress(costume))
+    body.scale.setScalar(costume.height)
+    figure.add(body)
     const ring = outline(0.95, 0.95)
     ring.position.y = 0.05
     figure.add(ring)
     // A plain base disc gives every figure the same footprint and a bigger, easier click target.
-    const base = cyl(0.48, 0.5, 0.06, 0x2a2433, 20)
-    base.position.y = 0.03
-    figure.add(base)
+    figure.add(at(cyl(0.48, 0.5, 0.06, 0x2a1d16, 20), 0, 0.03))
 
     // Staggered down the hall (alternating sides) so no figure hides another from the default camera.
     const count = suspects.length
@@ -278,6 +380,7 @@ function build(engine: SceneEngine, state: any, focus: MysteryFocus) {
     figure.position.set(index % 2 ? 0.75 : -0.75, 0, -3.6 + index * step)
     figure.rotation.y = index % 2 ? -0.35 : 0.35
     root.add(figure)
+    engine.mergeStatic(figure, [ring])
     engine.makePickable(figure, { kind: 'suspect', id: suspect.id, label: `Suspect: ${suspect.name}` })
     figures.set(suspect.id, { group: figure, ring })
   })
@@ -299,6 +402,7 @@ function build(engine: SceneEngine, state: any, focus: MysteryFocus) {
   desk.add(deskRing)
   desk.position.set(0, 0, 4.6)
   root.add(desk)
+  engine.mergeStatic(desk, [deskRing])
   engine.makePickable(desk, { kind: 'files', id: 'desk', label: 'Case files desk' })
 
   // ---- pending pulse: a slow glow on the room whose search is running (local look, no request) ----
@@ -359,6 +463,16 @@ function build(engine: SceneEngine, state: any, focus: MysteryFocus) {
           : figures.get(nextFocus.suspect ?? '')?.group
         engine.lookToward(target ? target.getWorldPosition(new THREE.Vector3()) : null)
       }
+      // A short hop acknowledges the chosen suspect (local feedback only; skipped with reduced motion).
+      const chosen = figures.get(nextFocus.suspect ?? '')
+      if (chosen && selection.startsWith('suspect:') && !engine.reducedMotion) {
+        let time = 0
+        engine.animate('hop', (dt) => {
+          time = Math.min(0.35, time + dt)
+          chosen.group.position.y = Math.sin((time / 0.35) * Math.PI) * 0.18
+          return time < 0.35
+        })
+      }
     }
 
     const wanted = nextFocus.pending ?? ''
@@ -376,8 +490,8 @@ function build(engine: SceneEngine, state: any, focus: MysteryFocus) {
 }
 
 const scene: SceneModule<any, MysteryFocus> = {
-  background: 0x0e0b16,
-  camera: { position: [0, 9.6, 11.2], target: [0, 0.4, 0.4], fov: 42, minDistance: 8, maxDistance: 20,
+  background: 0x140c10,
+  camera: { position: [0, 9.6, 11.2], target: [0, 0.4, 0.4], fov: 42, wideAspect: 1.8, minDistance: 8, maxDistance: 20,
     minPolar: 0.35, maxPolar: 1.15, azimuthRange: 0.9 },
   create: build,
 }

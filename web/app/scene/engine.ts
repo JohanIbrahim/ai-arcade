@@ -8,6 +8,7 @@
 // highlight) or while a short animation runs. Nothing is drawn while the tab is hidden.
 import * as THREE from 'three'
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { QUALITY, drawingPixelRatio, type Quality } from '../utils/graphics'
 
 export interface PickData { kind: string, id: string, label: string, disabled?: boolean }
@@ -27,6 +28,14 @@ export interface EngineOptions {
 
 export class GraphicsUnavailable extends Error {}
 
+const shadowBox = new THREE.Box3()
+const shadowSize = new THREE.Vector3()
+/** Flat things (floors, rugs, papers) and props under 0.3 units cast no shadow anyone can see. */
+function castsUsefulShadow(mesh: THREE.Object3D) {
+  shadowBox.setFromObject(mesh).getSize(shadowSize)
+  return Math.max(shadowSize.x, shadowSize.y, shadowSize.z) >= 0.3 && shadowSize.y >= 0.06
+}
+
 /** Everything a scene creates goes through track() so dispose() can free it, once, at the end. */
 export class Tracker {
   private items = new Set<{ dispose: () => void }>()
@@ -45,7 +54,7 @@ export class Tracker {
 
 const CLICK_SLOP_PX = 6
 const WIDE_ASPECT = 1.5
-const MAX_FOV = 80
+const MAX_FOV = 95 // vertical; on a portrait phone (aspect ~0.6) that is only ~60 degrees across, so no fish-eye
 const CLICK_MAX_MS = 700
 
 export class SceneEngine {
@@ -320,20 +329,86 @@ export class SceneEngine {
    * cast no shadow anyone can see, so only walls, furniture and figures keep casting. Called once after a scene
    * is built; objects added later keep their own setting.
    */
-  trimShadowCasters(minSize = 0.3, minHeight = 0.06) {
-    const box = new THREE.Box3()
-    const size = new THREE.Vector3()
+  trimShadowCasters() {
     let trimmed = 0
     this.scene.updateMatrixWorld(true)
     this.scene.traverse((object: any) => {
-      if (!object.isMesh || !object.castShadow) return
-      box.setFromObject(object).getSize(size)
-      if (Math.max(size.x, size.y, size.z) < minSize || size.y < minHeight) {
+      if (object.isMesh && object.castShadow && !castsUsefulShadow(object)) {
         object.castShadow = false
         trimmed += 1
       }
     })
     return trimmed
+  }
+
+  private vertexMaterials = new Map<string, THREE.MeshStandardMaterial>()
+  private vertexColourMaterial(roughness: number, metalness: number) {
+    const key = `${roughness}:${metalness}`
+    if (!this.vertexMaterials.has(key)) {
+      this.vertexMaterials.set(key, this.tracker.track(new THREE.MeshStandardMaterial({ vertexColors: true, roughness, metalness })))
+    }
+    return this.vertexMaterials.get(key)!
+  }
+
+  /**
+   * Draw-call budget for detailed props: every plain mesh under `group` (not in `keep`, not animated, not
+   * instanced) is baked into one mesh per material, so a figure or a furnished room costs a handful of draw calls
+   * instead of dozens. Picking still works: the merged meshes stay children of `group`, whose pick data the
+   * raycast finds by walking up. Call it once, after the group is built and positioned.
+   */
+  mergeStatic(group: THREE.Object3D, keep: THREE.Object3D[] = []) {
+    group.updateMatrixWorld(true)
+    const inverse = new THREE.Matrix4().copy(group.matrixWorld).invert()
+    const skip = new Set(keep)
+    const buckets = new Map<string, { material: THREE.Material, cast: boolean, receive: boolean,
+      parts: THREE.BufferGeometry[], meshes: THREE.Mesh[] }>()
+    const walk = (node: THREE.Object3D) => {
+      for (const child of [...node.children] as any[]) {
+        if (skip.has(child)) continue
+        if (child.isMesh && !child.isInstancedMesh && !Array.isArray(child.material) && !child.children.length
+          && !child.userData.live && !child.userData.pick) {
+          const cast = child.castShadow && castsUsefulShadow(child)
+          const material = child.material as THREE.MeshStandardMaterial
+          // Plain coloured materials (no glow, map or transparency) share one vertex-coloured material, so a whole
+          // group of differently coloured parts becomes a single draw call.
+          const plain = material.isMeshStandardMaterial && !material.map && !material.transparent && !material.vertexColors
+            && material.emissive.getHex() === 0
+          const shared = plain ? this.vertexColourMaterial(material.roughness, material.metalness) : material
+          const key = `${shared.uuid}:${cast}:${child.receiveShadow}`
+          if (!buckets.has(key)) buckets.set(key, { material: shared, cast, receive: child.receiveShadow, parts: [], meshes: [] })
+          const geometry = child.geometry.clone()
+          geometry.applyMatrix4(new THREE.Matrix4().multiplyMatrices(inverse, child.matrixWorld))
+          for (const name of Object.keys(geometry.attributes)) {
+            if (!['position', 'normal', 'uv'].includes(name)) geometry.deleteAttribute(name)
+          }
+          if (plain) {
+            const count = geometry.attributes.position!.count
+            const colours = new Float32Array(count * 3)
+            for (let i = 0; i < count; i += 1) colours.set([material.color.r, material.color.g, material.color.b], i * 3)
+            geometry.setAttribute('color', new THREE.BufferAttribute(colours, 3))
+          }
+          buckets.get(key)!.parts.push(geometry)
+          buckets.get(key)!.meshes.push(child)
+        } else if (!child.isLight) {
+          walk(child)
+        }
+      }
+    }
+    walk(group)
+    for (const bucket of buckets.values()) {
+      if (bucket.parts.length < 2 && !(bucket.material as any).vertexColors) { bucket.parts.forEach(part => part.dispose()); continue }
+      const mixed = bucket.parts.some(part => part.index) && bucket.parts.some(part => !part.index)
+      const parts = mixed ? bucket.parts.map(part => part.index ? part.toNonIndexed() : part) : bucket.parts
+      const merged = mergeGeometries(parts, false)
+      bucket.parts.forEach(part => part.dispose())
+      if (mixed) parts.forEach(part => part.dispose())
+      if (!merged) continue
+      const mesh = new THREE.Mesh(this.tracker.track(merged), bucket.material)
+      mesh.castShadow = bucket.cast
+      mesh.receiveShadow = bucket.receive
+      group.add(mesh)
+      for (const old of bucket.meshes) old.removeFromParent()
+    }
   }
 
   // ---- measurement (test hook ?gfx=bench only; docs/3D_PERFORMANCE.md) --------------------------------------------

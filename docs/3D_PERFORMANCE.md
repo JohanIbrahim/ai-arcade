@@ -17,9 +17,12 @@
 
 | Game | Draw calls (camera move) | Draw calls with shadow pass | Triangles | Buffer Low / Medium | 20 s sample, Medium, shadow pass every frame |
 |---|---|---|---|---|---|
-| Midnight Mansion | 126 | 223 (was 238) | 5,450 (8,866 with shadows) | 1011x767 / 1516x1150 | median 16.7 ms, p95 16.8 ms, 1200 frames |
-| Fridge Wars | 70 | 108 | 4,704 | 1011x767 / 1516x1150 | median 16.7 ms, p95 16.8 ms, 1202 frames |
-| Quiz Showdown | 27 | 48 | 2,634 | 1011x767 / 1516x1150 | median 16.7 ms, p95 16.8 ms, 1201 frames |
+| Midnight Mansion | 64 (stage 25: 126) | 99 (stage 25: 223) | about 14,300 | 1011x767 / 1516x1150 | stage 27, 10 s: median 16.7 ms, p95 16.9 ms, 601 frames |
+| Fridge Wars | 60 (stage 25: 70) | 90 (108) | about 16,000 | 1011x767 / 1516x1150 | stage 25: median 16.7 ms, p95 16.8 ms |
+| Quiz Showdown | 61 (27) | 95 (48) | about 16,900 | 1011x767 / 1516x1150 | stage 25: median 16.7 ms, p95 16.8 ms |
+
+Stage 27 (art direction) numbers come from `measure()` after the restyle; detail rose, draw calls stayed under
+the ~150 budget because static props are merged (Decision 120).
 
 Mansion, camera-only sample (no shadow pass): median 16.7 ms, p95 16.8 ms. All samples sit on the display's 60 Hz
 refresh (vsync), so they show the target is met on this device but not how much headroom is left.

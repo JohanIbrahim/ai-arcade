@@ -92,8 +92,7 @@ All runs used the practice model in the built-in browser pane, at 1440x900 unles
 
 ## Unresolved issues with a practical effect
 
-- **Mansion shadows:** on Medium and High the Mansion uses 223 draw calls on frames where the scene changes,
-  above the ~150 starting budget. It ran at 60 FPS here; weaker GPUs may need Low.
+- **Mansion shadows:** resolved in stage 27: 99 draw calls with the shadow pass (was 223), Decision 120.
 - **Kitchen orders:** the kitchen cannot reconcile an uncertain `POST orders` except through the service's 409
   for an active job (pre-existing, documented).
 

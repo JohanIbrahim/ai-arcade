@@ -123,8 +123,18 @@ header.top .inner { max-width: 1180px; margin: 0 auto; padding: .7rem 1rem; disp
 .logo { font-weight: 800; letter-spacing: .02em; color: var(--text); font-size: 1.15rem; font-family: var(--font-display); }
 .logo span { color: var(--accent); }
 .spacer { flex: 1; }
-.lobby-head { margin: .5rem 0 1.4rem; }
-.lobby-head p { max-width: 60ch; }
+.lobby-head { margin: .5rem auto 1.6rem; text-align: center; }
+.lobby-head p { max-width: 62ch; margin-inline: auto; }
+/* Three equal columns, or one centred column on narrow screens (never a 2 + 1 row). Each card spans six shared
+   rows (picture, pitch, rules, status, leaderboard, buttons) so headings, text and buttons line up across cards. */
+.lobby-grid { display: grid; gap: 1.25rem; grid-template-columns: repeat(3, minmax(0, 1fr)); max-width: 1240px; margin: 0 auto; }
+.lobby-grid > .card + .card { margin-top: 0; }
+@media (max-width: 960px) { .lobby-grid { grid-template-columns: minmax(0, 560px); justify-content: center; } }
+@supports (grid-template-rows: subgrid) {
+  .lobby-grid .game-card { display: grid; grid-template-rows: subgrid; grid-row: span 6; row-gap: .7rem; }
+  .lobby-grid .game-card .body { display: grid; grid-template-rows: subgrid; grid-row: span 5; row-gap: .7rem; align-content: start; }
+  .lobby-grid .game-card .actions { align-self: end; }
+}
 .game-card { --game: var(--line); display: flex; flex-direction: column; gap: .7rem; padding: 0; overflow: hidden;
   border-color: color-mix(in srgb, var(--game) 35%, var(--line));
   transition: transform .2s var(--ease), box-shadow .2s var(--ease), border-color .2s var(--ease); }

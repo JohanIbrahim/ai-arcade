@@ -28,7 +28,7 @@ const available = (game: string) => health.value?.games?.[game]?.available
       <p class="muted">Signed in as {{ user?.username }} ({{ user?.game_id }}). Three AI games, each played in 3D, each
         with its own leaderboard.</p>
     </header>
-    <div class="grid grid-3">
+    <div class="lobby-grid">
       <article v-for="[id, info] in games" :key="id" :class="['card', 'game-card', id]">
         <div class="shot">
           <img :src="`/images/${id}.jpg`" :alt="`${info.name}: the 3D scene`" width="562" height="316" loading="lazy">
