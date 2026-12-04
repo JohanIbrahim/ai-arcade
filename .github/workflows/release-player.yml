@@ -44,16 +44,24 @@ jobs:
         shell: bash
         run: '"$BUILD_PYTHON" -m pip install pyinstaller==6.16.0 || true'
 
-      - name: Check, then build the bundle
+      - name: Inno Setup (Windows Setup.exe)
+        if: runner.os == 'Windows'
+        shell: bash
+        run: 'command -v iscc || ls "/c/Program Files (x86)/Inno Setup 6/ISCC.exe" || choco install innosetup -y --no-progress'
+
+      - name: Check, then build the bundle (and Setup.exe on Windows)
         shell: bash
         run: |
-          "$BUILD_PYTHON" scripts/build_player.py --python-runtime "$PYTHON_RUNTIME" --dry-run
-          "$BUILD_PYTHON" scripts/build_player.py --python-runtime "$PYTHON_RUNTIME"
+          VERSION="1.0.0"
+          case "$GITHUB_REF_NAME" in v*) VERSION="${GITHUB_REF_NAME#v}";; esac
+          "$BUILD_PYTHON" scripts/build_player.py --python-runtime "$PYTHON_RUNTIME" --version "$VERSION" --dry-run
+          "$BUILD_PYTHON" scripts/build_player.py --python-runtime "$PYTHON_RUNTIME" --version "$VERSION"
 
       - uses: actions/upload-artifact@v4
         with:
           name: ai-arcade-player-${{ matrix.os }}
           path: |
+            dist/*.exe
             dist/*.zip
             dist/*.tar.gz
 
@@ -62,5 +70,6 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           files: |
+            dist/*.exe
             dist/*.zip
             dist/*.tar.gz

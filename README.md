@@ -23,19 +23,33 @@ Open the repository's **Releases** page on GitHub and download the file for your
 
 | Your computer | File |
 |---|---|
-| Windows 10 or 11 (64-bit) | `ai-arcade-player-windows-x64.zip` |
+| Windows 10 or 11 (64-bit) | **`AI-Arcade-Setup-<version>.exe`**: one installer, nothing else needed |
 | Linux (64-bit, with a desktop) | `ai-arcade-player-linux-x64.tar.gz` |
+
+(Windows also gets `ai-arcade-player-windows-x64.zip`, the same app without an installer, for people who cannot
+run installers.)
 
 ### 2. Install
 
-| Windows | Linux |
-|---|---|
-| Right-click the zip, **Extract All**, and move the folder somewhere permanent, for example `C:\Users\<you>\AI Arcade`. | `tar -xzf ai-arcade-player-linux-x64.tar.gz -C ~/.local/opt` (or any folder you like). |
-| Open the folder and double-click **AI Arcade** (or **Start AI Arcade.cmd**). Right-click it, **Pin to Start**, to open it from the Start menu next time. | Double-click `start-ai-arcade.sh`, or copy `ai-arcade.desktop` to `~/.local/share/applications/` to get it in your applications menu. |
+**Windows:** double-click `AI-Arcade-Setup-<version>.exe`.
+
+1. If Windows shows *"Windows protected your PC"*, click **More info**, then **Run anyway**. The app is not
+   code-signed. There is no administrator prompt: AI Arcade installs only for you, in
+   `%LOCALAPPDATA%\Programs\AI Arcade`.
+2. Click **Next**. Tick **Put an AI Arcade shortcut on the desktop** if you want one, then click **Install**.
+   Copying the files takes a minute or two.
+3. Leave **Start AI Arcade now** ticked and click **Finish**.
+
+Next time, open **AI Arcade** from the Start menu or the desktop. To remove it, go to **Settings > Apps >
+Installed apps > AI Arcade > Uninstall**.
+
+**Linux:** `tar -xzf ai-arcade-player-linux-x64.tar.gz -C ~/.local/opt` (or any folder you like). Then
+double-click `start-ai-arcade.sh`, or copy `ai-arcade.desktop` to `~/.local/share/applications/` to get it in
+your applications menu.
 
 Your accounts, scores and settings are kept in your own data folder, not in the app folder:
-`%LOCALAPPDATA%\AIArcade` on Windows and `~/.local/share/ai-arcade` on Linux. To update, replace the app folder
-with the new download: everything you saved stays.
+`%LOCALAPPDATA%\AIArcade` on Windows and `~/.local/share/ai-arcade` on Linux. Installing a newer version (just
+run the new Setup.exe) or uninstalling keeps them.
 
 ### 3. First-run setup
 

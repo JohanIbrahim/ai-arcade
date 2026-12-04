@@ -1,4 +1,5 @@
 import os
+os.environ["ARCADE_NO_DOTENV"] = "1"  # never inherit the developer .env (database, Redis, mail, model)
 import tempfile
 
 os.environ["ARCADE_DATA_DIR"] = tempfile.mkdtemp(prefix="arcade_quiz_tests_")

@@ -31,7 +31,7 @@ def base_env(data_dir, **extra):
         "PYTHONPATH": os.pathsep.join([".", str(ROOT / "shared"), str(ROOT / "harness")]),
         "LLM_PROVIDER": "fake", "LLM_MODEL": "fake", "INTERNAL_SECRET": TEST_SECRET, "JWT_SECRET": TEST_JWT,
         "ARCADE_DATA_DIR": str(data_dir), "RATE_LIMIT_BACKEND": "memory", "PYTHONIOENCODING": "utf-8",
-        "COOKIE_SECURE": "never",
+        "COOKIE_SECURE": "never", "ARCADE_NO_DOTENV": "1",
     })
     for name in ("GATEWAY_URL", "CALL_LOG_PATH", "GAMES_DATABASE_URL", "DATABASE_URL", "REDIS_URL", "LOG_DIR",
                  "TRACE_ENDPOINT", "SMTP_HOST"):

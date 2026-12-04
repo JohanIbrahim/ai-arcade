@@ -15,27 +15,26 @@ Player app before you run `scripts/start.py` or Docker.
 
 ### A1. Get the app
 
+A player needs **one file**: `AI-Arcade-Setup-<version>.exe` (about 400-500 MB). It holds everything: Python,
+Node.js, the three games, the gateway and the web pages. Nothing else is installed on the computer.
+
 | Where it comes from | What to do |
 |---|---|
-| A GitHub Release (normal players) | Open the repository's **Releases** page and download `ai-arcade-player-windows-x64.zip` |
-| You built it yourself (part A7) | Use `ai-arcade-player-windows-x64.zip`, or the folder of the same name, from the build output folder |
+| A GitHub Release (normal players) | Open the repository's **Releases** page and download `AI-Arcade-Setup-<version>.exe` |
+| You built it yourself (part A7) | Use `AI-Arcade-Setup-1.0.0.exe` from the build output folder |
 
 ### A2. Install
 
-1. Right-click the zip and choose **Extract All...**.
-2. Extract it to a permanent place. A short path with no `&` works best, for example
-   `C:\Users\<you>\AI Arcade`.
-3. Open the folder. You should see:
+1. Double-click **`AI-Arcade-Setup-<version>.exe`**.
+2. If Windows shows *"Windows protected your PC"*, click **More info**, then **Run anyway**. The installer is not
+   code-signed, so Windows does not know its publisher.
+3. No administrator password is asked for: AI Arcade installs only for you, into
+   `%LOCALAPPDATA%\Programs\AI Arcade`.
+4. Click **Next**. Tick **Put an AI Arcade shortcut on the desktop** if you want one, then click **Install**.
+   Copying about 1.5 GB takes a minute or two.
+5. Leave **Start AI Arcade now** ticked and click **Finish**. The app starts at once (part A4).
 
-   | Item | What it is |
-   |---|---|
-   | `Start AI Arcade.cmd` | **The file you double-click** (or `AI Arcade.exe` if the build had PyInstaller) |
-   | `bundle.json` | Tells the launcher where everything is. Do not edit it |
-   | `runtime\python`, `runtime\node` | The Python 3.12 and Node.js the app runs on (nothing is installed on your PC) |
-   | `app\...` | The games, the gateway, the web pages and the launcher |
-
-4. Optional: right-click `Start AI Arcade.cmd`, choose **Show more options**, then **Send to > Desktop (create
-   shortcut)**.
+After that, **AI Arcade** is in the Start menu (and on the desktop if you ticked it), with its own icon.
 
 ### A3. Before the first start
 
@@ -47,8 +46,8 @@ You need one of these:
 
 ### A4. First start: the settings window
 
-1. Double-click **Start AI Arcade.cmd**. Windows may show *"Windows protected your PC"* the first time; click
-   **More info**, then **Run anyway**. This happens because the app is not code-signed.
+1. The app starts by itself at the end of the installer. Later, open **AI Arcade** from the Start menu or the
+   desktop shortcut.
 2. The **AI Arcade** window opens, followed by the **Model settings** pop-up:
 
    | Field | Example |
@@ -77,14 +76,16 @@ You need one of these:
 
 | I want to... | Do this |
 |---|---|
-| Play again | Double-click **Start AI Arcade.cmd**. No settings pop-up this time |
+| Play again | Open **AI Arcade** from the Start menu or the desktop. No settings pop-up this time |
 | Change provider or key | In the AI Arcade window click **Model settings**, then **Test key**, then **Save and start** |
-| Update to a new version | Delete the old app folder and extract the new zip. Your data stays |
+| Update to a new version | Close AI Arcade, then run the new `AI-Arcade-Setup-<version>.exe`. It installs over the old one, and your data stays |
+| Uninstall | **Settings > Apps > Installed apps > AI Arcade > Uninstall**. It stops the arcade if it is running and removes the app folder. Your accounts and scores in `%LOCALAPPDATA%\AIArcade` stay; delete that folder too for a clean removal |
 | Find my data | `%LOCALAPPDATA%\AIArcade` (paste it into the Explorer address bar). It holds the accounts database, `player_settings.json` (your key, readable only by you) and `logs\` |
 | Start completely fresh | Close the app and delete `%LOCALAPPDATA%\AIArcade` |
-| Run without a window | In a terminal in the app folder: `runtime\python\python.exe app\launcher\player_launcher.py --headless` (Ctrl+C stops it) |
+| Run without a window | In a terminal: `"%LOCALAPPDATA%\Programs\AI Arcade\runtime\python\python.exe" "%LOCALAPPDATA%\Programs\AI Arcade\app\launcher\player_launcher.py" --headless` (Ctrl+C stops it) |
+| No installers allowed on this PC | Use `ai-arcade-player-windows-x64.zip` instead: extract it and double-click `Start AI Arcade.cmd` |
 
-### A7. Building the Player zip yourself (from the repository)
+### A7. Building Setup.exe yourself (from the repository)
 
 Do this once, on the computer that makes the zip. You need Python **3.12** and Node.js 22, and the developer
 setup (parts B1-B4) must already be done.
@@ -108,6 +109,12 @@ py -3.12 scripts/build_player.py --dist "C:\Users\<you>\AIArcadeBuild"
   rebuilding would replace the files that arcade is serving.
 - The build ends with an **audit**. It fails if a `.env`, a database, a key, `player_settings.json` or a
   key-shaped string got into the bundle.
+- On Windows the build ends by making **`AI-Arcade-Setup-<version>.exe`** next to the folder, using
+  Inno Setup (`installer/ai_arcade.iss`). Install Inno Setup once with `winget install JRSoftware.InnoSetup`.
+  Without it you still get the folder and the zip. `--version 1.2.0` sets the version number;
+  `--no-installer` skips it.
+- To remake only the installer from a bundle that is already built (it is audited again first):
+  `py -3.12 scripts/build_player.py --installer-only --dist "C:\Users\<you>\AIArcadeBuild"`.
 - On GitHub, pushing a `v*` tag runs `.github/workflows/release-player.yml`. That workflow builds the Windows and
   Linux zips and attaches them to a Release.
 
@@ -394,3 +401,18 @@ developer arcade and Docker, then double-click `Start AI Arcade.cmd` in the buil
 PostgreSQL developer path: checked against a throw-away PostgreSQL 16. The gateway created `users`,
 `refresh_tokens`, `reset_tokens` and `results`, and register, sign-in, recording a result and the leaderboard
 all worked.
+
+### Setup.exe (2026-12-04)
+
+`py -3.12 scripts/build_player.py --installer-only --dist "%USERPROFILE%\AIArcadeBuild"` made
+`AI-Arcade-Setup-1.0.0.exe`, **328 MB** (Inno Setup 6.7.3, lzma2), after re-auditing the bundle. Checked:
+
+| Check | Result |
+|---|---|
+| Silent per-user install into a test folder, no desktop icon | exit code 0, about 3 minutes, no administrator prompt |
+| Start-menu shortcut | `pythonw.exe "...\app\launcher\player_launcher.py"`, working folder = install folder, app icon |
+| Settings > Apps entry | `AI Arcade 1.0.0` |
+| The installed copy, started as the launcher starts it (spare ports) | four services and web 200; register 201, sign-in 200, quiz 201, leaderboard 200 |
+| Silent uninstall | install folder, shortcut and Apps entry removed; the player data folder is not touched |
+
+Not checked: the wizard pages clicked by hand, and the settings window from the installed copy.

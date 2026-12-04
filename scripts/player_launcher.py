@@ -221,6 +221,12 @@ def run_window(data_dir, force_settings):
 
     root = tk.Tk()
     root.title(TITLE)
+    icon = HERE / "arcade.ico"
+    if icon.exists() and os.name == "nt":
+        try:
+            root.iconbitmap(default=str(icon))
+        except tk.TclError:
+            pass
     root.geometry("420x190")
     root.resizable(False, False)
     frame = ttk.Frame(root, padding=18)

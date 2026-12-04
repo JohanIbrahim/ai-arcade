@@ -250,3 +250,52 @@ def test_web_output_keeps_the_server_node_modules(tmp_path):
     build_player.copy_web_output(source, tmp_path / "out")
     assert (tmp_path / "out" / "server" / "node_modules" / "vue" / "index.mjs").exists()
     assert not (tmp_path / "out" / "server" / "stray.db").exists()
+
+
+# ---- the Windows installer (Setup.exe) ---------------------------------------------------------------------------
+
+def test_icon_is_a_valid_ico_of_png_images(tmp_path):
+    import struct
+    data = build_player.write_icon(tmp_path / "arcade.ico").read_bytes()
+    reserved, kind, count = struct.unpack("<HHH", data[:6])
+    assert (reserved, kind, count) == (0, 1, 4)
+    for number in range(count):
+        width, _, _, _, _, bits, size, offset = struct.unpack("<BBBBHHII", data[6 + 16 * number:22 + 16 * number])
+        assert bits == 32 and data[offset:offset + 8] == b"\x89PNG\r\n\x1a\n" and offset + size <= len(data)
+
+
+def test_installer_script_is_per_user_and_keeps_player_data():
+    iss = build_player.ISS.read_text(encoding="utf-8")
+    assert "PrivilegesRequired=lowest" in iss
+    assert r"DefaultDirName={localappdata}\Programs\{#AppName}" in iss
+    assert "pythonw.exe" in iss and r"app\launcher\player_launcher.py" in iss
+    assert "{autoprograms}" in iss and "desktopicon" in iss
+    uninstall = iss.split("[UninstallDelete]", 1)[1]
+    assert "AIArcade" not in uninstall and "{localappdata}" not in uninstall
+    stop = [line for line in iss.splitlines() if "Stop-Process" in line][0]
+    assert r"$_.Path -like '{app}\*'" in stop
+    sources = [line for line in iss.splitlines() if line.startswith("Source:")]
+    assert sources == [r'Source: "{#SourceDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs']
+
+
+def test_installer_only_needs_a_built_bundle(tmp_path, capsys):
+    assert build_player.main(["--installer-only", "--dist", str(tmp_path)]) == 1
+    assert "No built bundle" in capsys.readouterr().out
+
+
+def test_installer_only_refuses_a_bundle_that_fails_the_audit(tmp_path, capsys):
+    out = tmp_path / build_player.bundle_name()
+    (out / "app").mkdir(parents=True)
+    (out / "bundle.json").write_text("{}")
+    (out / ".env").write_text("LLM_API_KEY=x\n")
+    assert build_player.main(["--installer-only", "--dist", str(tmp_path)]) == 1
+    assert "failed its audit" in capsys.readouterr().out
+
+
+def test_dry_run_lists_the_installer_step_on_windows(tmp_path, capsys):
+    build_player.main(["--dry-run", "--skip-web-build", "--dist", str(tmp_path), "--version", "2.3.4"])
+    out = capsys.readouterr().out
+    if build_player.WINDOWS:
+        assert "AI-Arcade-Setup-2.3.4.exe" in out
+    build_player.main(["--dry-run", "--skip-web-build", "--no-installer", "--dist", str(tmp_path)])
+    assert "AI-Arcade-Setup" not in capsys.readouterr().out

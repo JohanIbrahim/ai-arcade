@@ -233,3 +233,19 @@ def test_request_id_followed_from_gateway_to_game_and_no_secrets_logged(tmp_path
     for secret in (password, "Wrong-Password-99", api_key, gateway.env["INTERNAL_SECRET"], gateway.env["JWT_SECRET"],
                    email):
         assert secret not in everything
+
+
+def test_developer_env_file_is_ignored_in_player_mode_and_tests(tmp_path):
+    import os
+    import subprocess
+    import sys
+    from pathlib import Path
+    root = Path(__file__).resolve().parents[2]
+    probe = ("import os, sys; sys.path.insert(0, r'%s'); import dotenv; loaded = []; "
+             "dotenv.load_dotenv = lambda *a, **k: loaded.append(1); import arcade; print(len(loaded))") % (root / "shared")
+    def run(**env):
+        base = {k: v for k, v in os.environ.items() if k not in ("ARCADE_MODE", "ARCADE_NO_DOTENV")}
+        return subprocess.run([sys.executable, "-c", probe], env={**base, **env}, capture_output=True, text=True).stdout.strip()
+    assert run() == "1"
+    assert run(ARCADE_MODE="player") == "0"
+    assert run(ARCADE_NO_DOTENV="1") == "0"

@@ -1,4 +1,5 @@
 import os
+os.environ["ARCADE_NO_DOTENV"] = "1"  # never inherit the developer .env (database, Redis, mail, model)
 import tempfile
 from pathlib import Path
 

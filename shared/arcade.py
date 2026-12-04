@@ -7,7 +7,11 @@ from dotenv import load_dotenv
 from fastapi import Header, HTTPException
 
 ROOT = Path(__file__).resolve().parents[1]
-load_dotenv(ROOT / ".env")
+# The developer's .env fills settings that are not already set. Never in player mode (a player's settings come
+# from the launcher, and a developer .env in the same checkout must not leak into it), and never when
+# ARCADE_NO_DOTENV=1 (the test harnesses: a test must not inherit the developer's database, Redis, mail or model).
+if os.environ.get("ARCADE_MODE", "").strip().lower() != "player" and os.environ.get("ARCADE_NO_DOTENV") != "1":
+    load_dotenv(ROOT / ".env")
 
 DEFAULTS = {"LLM_PROVIDER": "fake", "LLM_MODEL": "fake", "LLM_API_KEY": "", "LLM_BASE_URL": ""}
 

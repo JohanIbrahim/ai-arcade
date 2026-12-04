@@ -16,6 +16,11 @@ accounts or developer data: audit() checks the finished folder and the build fai
   --python-runtime DIR a relocatable Python 3.12 (python-build-standalone in CI); default: sys.base_prefix
   --skip-web-build     use the existing web/.output
   --no-archive         leave only the folder
+  --version X.Y.Z      version for Setup.exe (default 1.0.0)
+  --no-installer       Windows: do not make Setup.exe
+  --installer-only     Windows: make Setup.exe from the bundle folder already built (it is audited again)
+On Windows, when Inno Setup is installed, the build also makes AI-Arcade-Setup-<version>.exe next to the folder:
+the one file a player downloads and double-clicks (installer/ai_arcade.iss).
 """
 import argparse
 import json
@@ -103,6 +108,8 @@ def plan(args, out):
         ("make the start file", "PyInstaller 'AI Arcade' when installed, else a .cmd / .sh starter"),
         ("audit", "no .env, databases, keys, settings, logs or key-shaped strings"),
     ]
+    if WINDOWS and not args.no_installer:
+        steps.append(("installer", f"Inno Setup -> AI-Arcade-Setup-{args.version}.exe (Start menu, uninstaller)"))
     if not args.no_archive:
         steps.append(("archive", f"{out}.{'zip' if WINDOWS else 'tar.gz'}"))
     return steps, runtime, node
@@ -162,6 +169,82 @@ def freeze_launcher(out):
               "--workpath", out / "_build" / "work", "--specpath", out / "_build", stub])
     shutil.rmtree(out / "_build", ignore_errors=True)
     return ok
+
+
+def _png(size, pixel):
+    """A size x size RGBA PNG; pixel(x, y) returns (r, g, b, a). Standard library only."""
+    import struct
+    import zlib
+
+    rows = b"".join(b"\x00" + bytes(channel for x in range(size) for channel in pixel(x, y)) for y in range(size))
+
+    def chunk(kind, data):
+        return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data) & 0xFFFFFFFF)
+    return (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", size, size, 8, 6, 0, 0, 0)) +
+            chunk(b"IDAT", zlib.compress(rows, 9)) + chunk(b"IEND", b""))
+
+
+def write_icon(path):
+    """The app icon (Start menu, desktop, Setup.exe, the window): a dark rounded square with three dots, one per
+    game. Drawn in code so the repository holds no binary art; a .ico of PNG images at 16, 32, 48 and 256 px."""
+    import struct
+
+    def pixel_for(size):
+        def pixel(x, y):
+            u, v = (x + 0.5) / size, (y + 0.5) / size
+            corner = 0.22
+            dx, dy = max(corner - u, 0, u - (1 - corner)), max(corner - v, 0, v - (1 - corner))
+            if dx * dx + dy * dy > corner * corner:
+                return (0, 0, 0, 0)
+            for cx, colour in ((0.27, (239, 83, 80)), (0.5, (255, 202, 40)), (0.73, (66, 165, 245))):
+                if (u - cx) ** 2 + (v - 0.5) ** 2 <= 0.095 ** 2:
+                    return (*colour, 255)
+            shade = int(40 + 30 * (1 - v))
+            return (shade, shade - 10, shade + 40, 255)
+        return pixel
+
+    sizes = (16, 32, 48, 256)
+    images = [_png(size, pixel_for(size)) for size in sizes]
+    header = struct.pack("<HHH", 0, 1, len(images))
+    offset = 6 + 16 * len(images)
+    entries = b""
+    for size, image in zip(sizes, images):
+        entries += struct.pack("<BBBBHHII", size % 256, size % 256, 0, 0, 1, 32, len(image), offset)
+        offset += len(image)
+    Path(path).write_bytes(header + entries + b"".join(images))
+    return Path(path)
+
+
+ISS = ROOT / "installer" / "ai_arcade.iss"
+
+
+def find_iscc():
+    """Inno Setup's compiler: on PATH, or where its installer (or winget, per user) puts it."""
+    found = shutil.which("iscc") or shutil.which("ISCC")
+    if found:
+        return Path(found)
+    places = [Path(os.environ[name]) / sub for name, sub in (("LOCALAPPDATA", "Programs"), ("ProgramFiles(x86)", ""),
+                                                            ("ProgramFiles", "")) if os.environ.get(name)]
+    for place in places:
+        candidate = place / "Inno Setup 6" / "ISCC.exe"
+        if candidate.exists():
+            return candidate
+    return None
+
+
+def build_installer(out, version, iscc=None):
+    """Setup.exe from the finished, audited bundle folder. Returns the path, or None when it failed."""
+    iscc = iscc or find_iscc()
+    if iscc is None:
+        print("Inno Setup is not installed, so no Setup.exe was made (winget install JRSoftware.InnoSetup).")
+        return None
+    if not (out / "app" / "launcher" / "arcade.ico").exists():
+        write_icon(out / "app" / "launcher" / "arcade.ico")
+    print("Making the installer (this compresses about 1.5 GB and takes a while)...")
+    if not run([iscc, "/Q", f"/DSourceDir={out}", f"/DOutputDir={out.parent}", f"/DAppVersion={version}", ISS]):
+        return None
+    setup = out.parent / f"AI-Arcade-Setup-{version}.exe"
+    return setup if setup.exists() else None
 
 
 def audit(folder):
@@ -238,6 +321,7 @@ def build(args, out):
     (out / "app" / "launcher").mkdir()
     for name in LAUNCHER_FILES:
         shutil.copy2(ROOT / "scripts" / name, out / "app" / "launcher" / name)
+    write_icon(out / "app" / "launcher" / "arcade.ico")
     (out / "bundle.json").write_text(json.dumps({
         "name": "AI Arcade", "system": system_tag(),
         "python": "runtime/python/" + ("python.exe" if WINDOWS else "bin/python3"),
@@ -259,8 +343,23 @@ def main(argv=None):
     parser.add_argument("--skip-web-build", action="store_true")
     parser.add_argument("--no-archive", action="store_true")
     parser.add_argument("--dist", default=str(ROOT / "dist"))
+    parser.add_argument("--version", default="1.0.0", help="version shown in Setup.exe and Settings > Apps")
+    parser.add_argument("--no-installer", action="store_true", help="Windows: skip Setup.exe")
+    parser.add_argument("--installer-only", action="store_true",
+                        help="Windows: make Setup.exe from an already built bundle folder (audited again first)")
     args = parser.parse_args(argv)
     out = Path(args.dist) / bundle_name()
+    if args.installer_only:
+        if not (out / "bundle.json").exists():
+            print(f"No built bundle in {out}: run the full build first.")
+            return 1
+        problems = audit(out)
+        if problems:
+            print("The bundle failed its audit:\n  " + "\n  ".join(problems[:20]))
+            return 1
+        setup = build_installer(out, args.version)
+        print(f"Installer: {setup}" if setup else "No installer was made.")
+        return 0 if setup else 1
     steps, runtime, node = plan(args, out)
     print(f"Player bundle for {system_tag()}: {out}")
     for number, (step, detail) in enumerate(steps, 1):
@@ -276,6 +375,9 @@ def main(argv=None):
     if error:
         print("Build failed: " + error)
         return 1
+    if WINDOWS and not args.no_installer:
+        setup = build_installer(out, args.version)
+        print(f"Installer: {setup}" if setup else "No installer was made (the folder and archive still are).")
     if not args.no_archive:
         print(f"Archive: {archive(out)}")
     print(f"Done: {out}")
