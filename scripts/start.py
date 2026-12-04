@@ -9,6 +9,7 @@ Stop everything with: python scripts/stop.py
   --web dev          run the Nuxt dev server (hot reload) instead of the built web/.output
   --https            also trust a local Caddy in front (run: caddy run --config Caddyfile)
   --foreground       stay attached; Ctrl+C stops everything
+  --practice         force the practice model (LLM_PROVIDER=fake) whatever .env says: free, offline
 """
 import argparse
 import os
@@ -85,6 +86,7 @@ def main(argv=None):
     parser.add_argument("--web", choices=["built", "dev"], default=None)
     parser.add_argument("--https", action="store_true")
     parser.add_argument("--foreground", action="store_true")
+    parser.add_argument("--practice", action="store_true")
     parser.add_argument("--timeout", type=int, default=180)
     args = parser.parse_args(argv)
 
@@ -93,6 +95,9 @@ def main(argv=None):
         return 1
     web = args.web or ("built" if runner.WEB_SERVER.exists() else "dev")
     overrides = settings_for(args.mode)
+    if args.practice:
+        overrides = {key: value for key, value in overrides.items() if not key.startswith("LLM_")}
+        overrides["LLM_PROVIDER"] = "fake"
     problems = check(args.mode, web, overrides)
     if problems:
         print("Cannot start:")

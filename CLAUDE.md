@@ -86,3 +86,7 @@ Model settings mean the same for every framework: LLM_MODEL is the bare model na
 ## Commands
 Setup: python scripts/setup.py. Start: python scripts/start.py. Stop: python scripts/stop.py.
 Service tests: cd <service> then .venv python -m pytest. Shared tests: root .venv python -m pytest tests/shared.
+
+## 3D upgrade (Prompts 17-26)
+Rules for all 3D work: docs/3D_UPGRADE_RULES.md. Plan: docs/3D_UPGRADE_PLAN.md. Progress: docs/3D_PROGRESS.md.
+Run the arcade for 3D work with the practice model: python scripts/start.py --practice.

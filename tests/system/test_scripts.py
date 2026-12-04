@@ -186,3 +186,14 @@ def test_start_refuses_when_postgres_is_not_answering(monkeypatch):
     problems = start.check("developer", "built", {
         "DATABASE_URL": "postgresql+psycopg://arcade_dev:pw@127.0.0.1:55999/arcade_dev"})
     assert any("PostgreSQL is not answering on 127.0.0.1:55999" in p for p in problems)
+
+
+def test_practice_flag_forces_the_fake_model_whatever_env_says(monkeypatch):
+    import start
+    monkeypatch.setattr(start, "settings_for", lambda mode: {"LLM_PROVIDER": "openai", "LLM_MODEL": "x",
+                                                            "DATABASE_URL": "sqlite:///x.db"})
+    seen = {}
+    monkeypatch.setattr(start, "check", lambda mode, web, overrides: seen.update(overrides) or ["stop here"])
+    monkeypatch.setattr(start.runner, "load_pids", lambda: {})
+    assert start.main(["--practice"]) == 1
+    assert seen["LLM_PROVIDER"] == "fake" and "LLM_MODEL" not in seen and seen["DATABASE_URL"] == "sqlite:///x.db"
