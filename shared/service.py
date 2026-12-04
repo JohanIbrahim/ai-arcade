@@ -66,10 +66,7 @@ def add_error_handlers(app):
                             status_code=500)
 
 
-def make_app(game, purge=None):
-    app = FastAPI(title=f"AI Arcade {game}", docs_url=None, redoc_url=None, openapi_url=None)
-    add_error_handlers(app)
-
+def add_request_context(app):
     @app.middleware("http")
     async def context_middleware(request: Request, call_next):
         request_id = request.headers.get("x-request-id") or new_request_id()
@@ -85,6 +82,13 @@ def make_app(game, purge=None):
             recorder.current_player.reset(tokens[2])
         response.headers["x-request-id"] = request_id
         return response
+
+
+def make_app(game, purge=None):
+    app = FastAPI(title=f"AI Arcade {game}", docs_url=None, redoc_url=None, openapi_url=None)
+    add_error_handlers(app)
+
+    add_request_context(app)
 
     @app.get("/health")
     def health():
