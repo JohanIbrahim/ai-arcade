@@ -17,6 +17,8 @@ const UNCERTAIN = [0, 502, 504]
 export function useQuiz() {
   const game = useState<any>('quiz-game', () => null)
   const deadline = useState<number>('quiz-deadline', () => 0) // performance.now() value when time runs out
+  // The final wager's 15-second window (Decision 127), from the server's wager.seconds_left, like the answer clock.
+  const wagerDeadline = useState<number>('quiz-wager-deadline', () => 0)
   const now = ref(0)
   const pendingChoice = useState<number | null>('quiz-pending-choice', () => null)
   const { gate, pending, busy } = useGameGate('quiz')
@@ -26,6 +28,8 @@ export function useQuiz() {
     if (game.value?.phase !== 'asking') return 0
     return remainingSeconds(deadline.value, now.value)
   })
+
+  const wagerSecondsLeft = computed(() => game.value?.phase === 'wager' ? remainingSeconds(wagerDeadline.value, now.value) : 0)
 
   function startTicker() {
     if (!import.meta.client) return
@@ -39,6 +43,7 @@ export function useQuiz() {
     if (view?.id && import.meta.client) localStorage.setItem(KEY, view.id)
     // A new deadline only from a server reply, never from a remount or an animation.
     deadline.value = view?.phase === 'asking' && import.meta.client ? deadlineFrom(view.seconds_left, performance.now()) : 0
+    wagerDeadline.value = view?.phase === 'wager' && import.meta.client ? deadlineFrom(view.wager?.seconds_left, performance.now()) : 0
     now.value = import.meta.client ? performance.now() : 0
   }
 
@@ -84,10 +89,12 @@ export function useQuiz() {
       pendingChoice.value = null
     }
   }
+  /** Lock the final wager (0 up to the player's points; the server checks it). */
+  const wager = (amount: number) => command('wager', () => api(`/api/games/quiz/games/${game.value.id}/wager`, { method: 'POST', body: { amount } }))
   const finish = () => command('finish', () => api(`/api/games/quiz/games/${game.value.id}/finish`, { method: 'POST', body: {} }))
 
   function onVisible() {
-    if (!document.hidden && game.value?.phase === 'asking') reconcile() // server time did not pause
+    if (!document.hidden && ['asking', 'wager'].includes(game.value?.phase)) reconcile() // server time did not pause
   }
   if (import.meta.client) {
     onMounted(() => { startTicker(); document.addEventListener('visibilitychange', onVisible) })
@@ -97,10 +104,12 @@ export function useQuiz() {
   function forget() {
     gate.reset()
     deadline.value = 0
+    wagerDeadline.value = 0
     pendingChoice.value = null
     if (import.meta.client) localStorage.removeItem(KEY)
     game.value = null
   }
 
-  return { game, busy, pending, pendingChoice, secondsLeft, resume, reconcile, start, next, answer, finish, forget }
+  return { game, busy, pending, pendingChoice, secondsLeft, wagerSecondsLeft, resume, reconcile, start, next, answer, wager,
+    finish, forget }
 }

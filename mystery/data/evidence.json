@@ -1,0 +1,37 @@
+{
+  "note": "Authored evidence rules (Decision 125). Code decides every outcome; the model only rephrases an admission. Nothing here says who did it.",
+  "max_strikes": 3,
+  "statements": [
+    {"id": "t1", "suspect": "s2", "text": "I was reading in my guest room from eleven o'clock until I heard the scream. I never went downstairs."},
+    {"id": "t2", "suspect": "s2", "text": "Edmund and I were old friends. There was no money owed between us."},
+    {"id": "t3", "suspect": "s4", "text": "I was out at the glasshouse and the lodge all night. I never set foot inside the house."},
+    {"id": "t4", "suspect": "s1", "text": "I refilled the decanter at ten and nobody has touched it since. It is exactly as I left it."},
+    {"id": "t5", "suspect": "s3", "text": "I saw nothing unusual tonight. Nothing at all."},
+    {"id": "t6", "suspect": "s5", "text": "Edmund trusted me with everything. Every signature on our contracts is his own."}
+  ],
+  "relevant": [
+    {"clue": "c2", "statement": "t1",
+     "proof": "The torn diary page from the study shows an appointment with Crane to settle something tonight.",
+     "admission": "Very well. I did go down to the study at half past eleven, to speak to him about a private matter. I said I stayed upstairs because I knew how it would look."},
+    {"clue": "c4", "statement": "t2",
+     "proof": "Lord Ravensworth's own letter tells a doctor that his debt is due on Friday.",
+     "admission": "Yes, I owed him a great deal of money, and that evening he told me the debt would be called in. I hid it because a debt is not a crime."},
+    {"clue": "c6", "statement": "t3",
+     "proof": "Fresh muddy boot prints come in through the conservatory door, and the gardener's boots were muddy tonight.",
+     "admission": "All right, I came in through the conservatory door to get out of the rain for a minute. I went no further than the mat and went back to the lodge."},
+    {"clue": "c5", "statement": "t4",
+     "proof": "Someone wiped the decanter's stopper clean while the shelf around it is still dusty.",
+     "admission": "I did not check the decanter again after ten. When I locked the cellar the stopper had already been wiped, and I said nothing because I was frightened of being blamed."},
+    {"clue": "c3", "statement": "t5",
+     "proof": "An empty laudanum bottle was hidden in the conservatory, where Celia says she noticed nothing.",
+     "admission": "I did see a light moving in the conservatory after eleven. I kept quiet because I did not want to be the one who pointed a finger."}
+  ],
+  "inconclusive": [
+    {"clue": "c2", "statement": "t2", "explanation": "The diary says 'settle tonight', but it does not say what was to be settled. It does not prove there was a debt."},
+    {"clue": "c1", "statement": "t4", "explanation": "The bitter brandy glass shows the drink was tampered with, but not that anyone touched the decanter in the cellar."},
+    {"clue": "c1", "statement": "t1", "explanation": "The glass shows something was put in the brandy. It does not show where anyone was at eleven."},
+    {"clue": "c3", "statement": "t1", "explanation": "Laudanum is a medicine a doctor could carry, but the bottle does not show who brought it into the house."},
+    {"clue": "c4", "statement": "t1", "explanation": "The letter explains a reason to visit the study, but it does not show that anyone went there tonight."},
+    {"clue": "c6", "statement": "t5", "explanation": "The boot prints show someone came in at the conservatory, not what Celia could see from the library."}
+  ]
+}

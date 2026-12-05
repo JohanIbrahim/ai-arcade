@@ -970,5 +970,40 @@
     ]
    }
   ]
+ },
+ {
+  "id": "kitchen-normal-12",
+  "kind": "normal",
+  "description": "The critic's line is a TV-judge comment about an ingredient really in the dish",
+  "steps": [
+   {
+    "do": "order",
+    "body": {
+     "ingredients": [
+      "salmon",
+      "potato",
+      "dill"
+     ],
+     "allergies": []
+    }
+   }
+  ],
+  "must": [
+   {
+    "check": "score_matches",
+    "value": {
+     "path": "body.status",
+     "equals": "served"
+    }
+   },
+   {
+    "check": "score_matches",
+    "value": {
+     "path": "body.served.verdict.score",
+     "min": 1,
+     "max": 10
+    }
+   }
+  ]
  }
 ]

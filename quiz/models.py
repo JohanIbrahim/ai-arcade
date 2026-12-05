@@ -20,6 +20,7 @@ class Question(BaseModel):
 class Answer(BaseModel):
     choice: int = Field(ge=0, le=3)
     reason: str = Field(max_length=300)
+    confidence: int = Field(default=50, ge=0, le=100)  # presentation only; correctness comes from choice
 
 
 class HostLine(BaseModel):

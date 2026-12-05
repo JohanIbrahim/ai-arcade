@@ -97,6 +97,18 @@ def test_unlisted_paths_are_404(client, user, games, method, path):
     assert all(call[2] == "/health" for call in games.calls)
 
 
+def test_new_immersive_routes_allowed_and_plain_code_ones_skip_the_model_cap():
+    assert proxy.allowed("mystery", "games/abc/present", "POST")
+    assert proxy.allowed("kitchen", "rounds", "POST") and proxy.allowed("kitchen", "rounds/r1", "GET")
+    for action in ("ready", "basket", "submit"):
+        assert proxy.allowed("kitchen", f"rounds/r1/{action}", "POST")
+    assert proxy.allowed("quiz", "games/g1/wager", "POST")
+    assert not proxy.allowed("kitchen", "rounds/r1/basket", "GET")
+    assert proxy.is_new_game("rounds", "POST")
+    assert not proxy.uses_model("kitchen", "rounds/r1/basket") and not proxy.uses_model("quiz", "games/g1/wager")
+    assert proxy.uses_model("kitchen", "rounds/r1/submit") and proxy.uses_model("mystery", "games/g1/present")
+
+
 def test_allowed_matcher():
     assert proxy.allowed("mystery", "games/abc-123_x/confirm", "POST")
     assert not proxy.allowed("mystery", "games/abc/confirm", "GET")
@@ -201,6 +213,16 @@ def test_internal_results_validate(client, user):
     assert push(client, "TQ-NOBODY99", "x").status_code == 400
 
 
+@pytest.mark.parametrize("game,outcome,points,effort", [
+    ("mystery", "won", 99, 3), ("mystery", "lost", 100, 3), ("mystery", "won", 100, 13),
+    ("kitchen", "served", 11, 0), ("kitchen", "served", 0, 0), ("kitchen", "refused", 5, 0),
+    ("kitchen", "served", 8, 3), ("quiz", "finished", 81, 5), ("quiz", "finished", 40, 6)])
+def test_impossible_results_refused(client, user, game, outcome, points, effort):
+    reply = push(client, user.game_id, "bad", game, outcome, points, effort)
+    assert reply.status_code == 400 and reply.json()["code"] == "bad_result"
+    assert push(client, user.game_id, "good", "quiz", "finished", 80, 5).status_code == 200
+
+
 def test_three_separate_boards(client, db, user):
     bob = register(db, 2)
     push(client, user.game_id, "m1", "mystery", "won", 100, 5)
@@ -241,7 +263,7 @@ def test_ranking_rules(client, db, user):
 def test_own_rank_shown_outside_top_ten(client, db, user):
     for number in range(2, 14):
         player = register(db, number)
-        push(client, player.game_id, f"q{number}", "quiz", "finished", 100 + number, 5)
+        push(client, player.game_id, f"q{number}", "quiz", "finished", 50 + number, 5)
     push(client, user.game_id, "mine", "quiz", "finished", 1, 5)
     sign_in(client)
     board = client.get("/leaderboard/quiz").json()

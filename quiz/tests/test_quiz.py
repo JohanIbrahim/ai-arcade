@@ -17,8 +17,11 @@ def post(client, game, action, body=None, player="TQ-QUIZ2222"):
     return client.post(f"/games/{game}/{action}", json=body, headers=headers(player))
 
 
-def play_round(client, game, pick=None):
+def play_round(client, game, pick=None, wager=0):
     asked = post(client, game, "next").json()
+    if asked.get("phase") == "wager":  # the final round: lock a wager, then the question appears
+        post(client, game, "wager", {"amount": min(wager, asked["wager"]["max"])})
+        asked = post(client, game, "next").json()
     if pick is not None:
         post(client, game, "answer", {"choice": pick(asked)})
     return asked, post(client, game, "finish").json()
@@ -27,15 +30,21 @@ def play_round(client, game, pick=None):
 def test_full_five_round_game(client, game, reported):
     expected = {name: 0 for name in rules.PLAYERS}
     for number in range(1, rules.ROUNDS + 1):
-        asked, done = play_round(client, game, pick=lambda view: 0)
+        before = dict(expected)
+        asked, done = play_round(client, game, pick=lambda view: 0, wager=10)
         assert asked["round"] == number and asked["phase"] == "asking"
         reveal = done["history"][-1]
         choices = {"player": 0, **{name: reveal["contestants"][name]["choice"] for name in ("rookie", "professor", "joker")}}
         for who, choice in choices.items():
-            expected[who] += rules.POINTS if choice == reveal["correct"] else 0
+            if number < rules.ROUNDS:
+                expected[who] += rules.POINTS if choice == reveal["correct"] else 0
+            else:  # the wager round: plus or minus the wager, no normal points
+                stake = reveal["wagers"][who]
+                expected[who] = before[who] + (stake if choice == reveal["correct"] else -stake)
         assert done["scores"] == expected
     assert done["status"] == "finished" and len(done["history"]) == rules.ROUNDS
-    assert done["scores"]["professor"] == rules.ROUNDS * rules.POINTS
+    assert done["history"][-1]["wagers"]["player"] == min(10, done["history"][-1]["previous"]["player"])
+    assert done["champions"] == [who for who, value in expected.items() if value == max(expected.values())]
     assert reported == [("quiz", "TQ-QUIZ2222", game, "finished", expected["player"], rules.ROUNDS)]
     blocked = post(client, game, "next")
     assert blocked.status_code == 409 and blocked.json()["code"] == "game_over"

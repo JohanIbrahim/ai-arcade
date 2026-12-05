@@ -45,6 +45,11 @@ class AccuseBody(BaseModel):
     weapon: str = Field(max_length=20)
 
 
+class PresentBody(BaseModel):
+    clue: str = Field(max_length=20)
+    statement: str = Field(max_length=20)
+
+
 class ConfirmBody(BaseModel):
     confirmed: bool
 
@@ -82,6 +87,11 @@ def search(game_id: str, body: SearchBody, player: str = Depends(from_gateway)):
 @app.post("/games/{game_id}/files")
 def files(game_id: str, body: FilesBody, player: str = Depends(from_gateway)):
     return get_games().act(game_id, player, {"action": "files", "query": body.query})
+
+
+@app.post("/games/{game_id}/present")
+def present(game_id: str, body: PresentBody, player: str = Depends(from_gateway)):
+    return get_games().act(game_id, player, {"action": "present", "clue": body.clue, "statement": body.statement})
 
 
 @app.post("/games/{game_id}/accuse")

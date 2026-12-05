@@ -34,7 +34,9 @@ def test_token_budget_stops(client, game, monkeypatch):
 
 def test_full_game_fits_in_budget(client, game):
     for _ in range(5):
-        post(client, game, "next")
+        if post(client, game, "next").json().get("phase") == "wager":  # the final wager round: no model step
+            post(client, game, "wager", {"amount": 0})
+            post(client, game, "next")
         done = post(client, game, "finish").json()
     assert done["status"] == "finished" and done["steps_used"] == 10 < guard.MAX_STEPS
 

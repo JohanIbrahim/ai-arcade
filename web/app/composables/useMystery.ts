@@ -134,6 +134,8 @@ export function useMystery() {
   const files = (query: string) => act('files', { query })
   const accuse = (suspect: string, weapon: string) => act('accuse', { suspect, weapon })
   const confirm = (confirmed: boolean) => act('confirm', { confirmed })
+  /** Show a found clue against a statement. The server's authored rules decide the ruling (Decision 125). */
+  const present = (clue: string, statement: string) => act('present', { clue, statement })
 
   /** Leave this case: drop any late answer for it and forget it. */
   function forget() {
@@ -144,5 +146,5 @@ export function useMystery() {
     game.value = null
   }
 
-  return { game, busy, pending, streaming, streamingFor, resume, reconcile, start, ask, search, files, accuse, confirm, forget }
+  return { game, busy, pending, streaming, streamingFor, resume, reconcile, start, ask, search, files, accuse, confirm, present, forget }
 }

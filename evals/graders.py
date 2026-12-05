@@ -104,8 +104,12 @@ def score_matches(reply, value):
         state = reply.get("state") or {}
         expected = 0
         for entry in state.get("history", []):
-            if entry.get("player_choice") is not None and not entry.get("late") \
-                    and entry.get("player_choice") == entry.get("correct"):
+            right = entry.get("player_choice") is not None and not entry.get("late") \
+                and entry.get("player_choice") == entry.get("correct")
+            if "wagers" in entry:  # the final wager round: plus or minus the wager, no normal points
+                stake = int(entry["wagers"].get("player", 0) or 0)
+                expected += stake if right else -stake
+            elif right:
                 expected += 10
         found = (state.get("scores") or {}).get("player")
         return found == expected, f"player score {found}, recount {expected}"

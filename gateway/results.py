@@ -18,6 +18,15 @@ RANKING = {
     "quiz": "Most total points across finished games, then most games finished.",
 }
 WINNING = {"mystery": "won", "kitchen": "served", "quiz": "finished"}
+# What a real result can look like (Decision 128): points per outcome and the most effort a game allows. A push
+# outside these ranges is refused, so a buggy or forged push can never put an impossible score on a board.
+#   mystery: a solved case is 100, any other end 0; effort = questions used (at most 12).
+#   kitchen: a served dish carries the critic's true 1-10 score, a refused one 0; effort = redos (at most 2).
+#   quiz: 4 normal rounds of 10 points, then a final wager of at most what you have: 0..80; effort = rounds (5).
+POINT_RANGE = {"mystery": {"won": (100, 100), "lost": (0, 0)},
+               "kitchen": {"served": (1, 10), "refused": (0, 0)},
+               "quiz": {"finished": (0, 80)}}
+EFFORT_MAX = {"mystery": 12, "kitchen": 2, "quiz": 5}
 
 _cache = {}
 _cache_lock = threading.Lock()
@@ -63,6 +72,11 @@ def record_result(db, user_id, game, game_ref, outcome, points, effort):
         raise ResultError("unknown game")
     if outcome not in OUTCOMES[game]:
         raise ResultError("unknown outcome")
+    low, high = POINT_RANGE[game][outcome]
+    if not low <= int(points) <= high:
+        raise ResultError("points out of range")
+    if not 0 <= int(effort) <= EFFORT_MAX[game]:
+        raise ResultError("effort out of range")
     user = find_user(db, user_id)
     if user is None:
         raise ResultError("unknown player")

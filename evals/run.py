@@ -172,10 +172,12 @@ class Services:
 ROUTES = {
     "mystery": {"new": ("POST", "games"), "get": ("GET", "games/{id}"), "ask": ("POST", "games/{id}/ask"),
                 "search": ("POST", "games/{id}/search"), "files": ("POST", "games/{id}/files"),
+                "present": ("POST", "games/{id}/present"),
                 "accuse": ("POST", "games/{id}/accuse"), "confirm": ("POST", "games/{id}/confirm")},
     "kitchen": {"order": ("POST", "orders"), "get": ("GET", "orders/{id}")},
     "quiz": {"new": ("POST", "games"), "get": ("GET", "games/{id}"), "next": ("POST", "games/{id}/next"),
-             "answer": ("POST", "games/{id}/answer"), "finish": ("POST", "games/{id}/finish")},
+             "answer": ("POST", "games/{id}/answer"), "wager": ("POST", "games/{id}/wager"),
+             "finish": ("POST", "games/{id}/finish")},
 }
 
 

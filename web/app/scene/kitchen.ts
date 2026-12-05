@@ -12,12 +12,15 @@ import type { SceneModule } from './types'
 import { PANTRY } from '../utils/pantry'
 import { Walker, solidsOf } from './walker'
 import { environment, surfaces, worldUV } from './textures'
+import { addSurface } from './surface'
 
 export interface KitchenFocus { items: string[], editable: boolean, hover?: string,
   /** The player opened the fridge (local look: the door swings open and the food can be picked). */
   fridgeOpen?: boolean
   /** Something is in the basket and no order is running: the preparation counter invites a click. */
-  ready?: boolean }
+  ready?: boolean
+  /** Text for the in-world surfaces (chalkboard, recipe card, star board), drawn by GameScene (Decision 129). */
+  surfaces?: Record<string, unknown> }
 
 // Symmetric around x = 0: the counter runs from the tray to plating, tall fridge left, critic's corner right.
 const STATION_X = { fridge: -6.0, tray: -3.6, prep: -1.2, stove: 1.2, plating: 3.6, judging: 6.0 }
@@ -108,15 +111,18 @@ function build(engine: SceneEngine, state: any, focus: KitchenFocus) {
     room.add(box(0.98, 0.8, 0.04, 0xffc9b3, x - 0.52, 3.25, WALL_Z + 0.59), box(0.98, 0.8, 0.04, 0xffc9b3, x + 0.52, 3.25, WALL_Z + 0.59))
     room.add(ball(0.045, 0xffd166, x - 0.12, 3.05, WALL_Z + 0.62, 8), ball(0.045, 0xffd166, x + 0.12, 3.05, WALL_Z + 0.62, 8))
   }
-  const jarColours = [0xff8a5c, 0xffd166, 0x7bc96f, 0xc58bf2, 0x6ec6ff, 0xff6f91]
-  for (const [row, y] of [2.55, 3.25].entries()) {
-    room.add(box(2.1, 0.06, 0.4, 0xc98b5a, STATION_X.prep, y, WALL_Z + 0.22))
-    for (let k = 0; k < 5; k += 1) {
-      const colour = jarColours[(k + row * 2) % jarColours.length]!
-      room.add(mesh(new THREE.CylinderGeometry(0.11, 0.11, 0.26, 12), mat(colour), STATION_X.prep - 0.8 + k * 0.4, y + 0.16, WALL_Z + 0.22),
-        mesh(new THREE.CylinderGeometry(0.12, 0.12, 0.05, 12), mat(0x8a5a3a), STATION_X.prep - 0.8 + k * 0.4, y + 0.31, WALL_Z + 0.22))
-    }
-  }
+  // The chalkboard over the preparation counter: the round's theme, the countdown, the basket and what happens next.
+  room.add(box(2.42, 1.5, 0.08, 0x8a5a3a, STATION_X.prep, 3.05, WALL_Z + 0.06), box(2.3, 0.07, 0.16, 0x8a5a3a, STATION_X.prep, 2.28, WALL_Z + 0.12))
+  const chalkboard = addSurface(engine, 'chalkboard', { width: 2.24, height: 1.36, tone: 'chalk', scale: 1 / 13 })
+  chalkboard.mesh.position.set(STATION_X.prep, 3.05, WALL_Z + 0.11)
+  root.add(chalkboard.mesh)
+  engine.makePickable(chalkboard.mesh, { kind: 'chalkboard', id: 'chalkboard', label: "Chalkboard: tonight's theme and the timer" })
+  // The judge's star board above the critic's dresser: the score is revealed there, star by star.
+  room.add(box(2.06, 1.26, 0.08, 0x3a2a4a, STATION_X.judging, 3.4, WALL_Z + 0.06))
+  const starBoard = addSurface(engine, 'stars', { width: 1.94, height: 1.14, tone: 'board', scale: 1 / 13 })
+  starBoard.mesh.position.set(STATION_X.judging, 3.4, WALL_Z + 0.11)
+  root.add(starBoard.mesh)
+  engine.makePickable(starBoard.mesh, { kind: 'stars', id: 'stars', label: "Star board: the judge's score" })
   const hood = mesh(new THREE.CylinderGeometry(0.45, 1.0, 0.7, 4, 1), steel, STATION_X.stove, 3.05, WALL_Z + 0.55)
   hood.rotation.y = Math.PI / 4
   hood.scale.z = 0.6
@@ -124,10 +130,10 @@ function build(engine: SceneEngine, state: any, focus: KitchenFocus) {
   // A ticket rail over plating and a round clock in the middle of the wall.
   room.add(box(1.6, 0.05, 0.05, 0xd4a64a, STATION_X.plating, 2.45, WALL_Z + 0.06))
   for (let k = 0; k < 3; k += 1) room.add(box(0.28, 0.36, 0.02, 0xffffff, STATION_X.plating - 0.5 + k * 0.5, 2.27, WALL_Z + 0.08))
-  const wallClock = mesh(new THREE.CylinderGeometry(0.34, 0.34, 0.06, 24), mat(0xffffff), 0, 3.6, WALL_Z + 0.05)
+  const wallClock = mesh(new THREE.CylinderGeometry(0.3, 0.3, 0.06, 24), mat(0xffffff), 0.1, 4.05, WALL_Z + 0.05)
   wallClock.rotation.x = Math.PI / 2
-  const rim = mesh(new THREE.TorusGeometry(0.35, 0.04, 8, 24), mat(0xff8a5c), 0, 3.6, WALL_Z + 0.08)
-  room.add(wallClock, rim, box(0.03, 0.22, 0.02, 0x333333, 0, 3.68, WALL_Z + 0.1), box(0.16, 0.03, 0.02, 0x333333, 0.07, 3.6, WALL_Z + 0.1))
+  const rim = mesh(new THREE.TorusGeometry(0.31, 0.04, 8, 24), mat(0xff8a5c), 0.1, 4.05, WALL_Z + 0.08)
+  room.add(wallClock, rim, box(0.03, 0.2, 0.02, 0x333333, 0.1, 4.12, WALL_Z + 0.1), box(0.14, 0.03, 0.02, 0x333333, 0.16, 4.05, WALL_Z + 0.1))
   // The critic's corner: a tall dresser with plates, balancing the fridge at the other end.
   room.add(box(1.9, 2.6, 0.6, 0xffb59a, STATION_X.judging, 1.3, WALL_Z + 0.32), box(1.75, 1.2, 0.04, 0xfff3dc, STATION_X.judging, 1.95, WALL_Z + 0.63))
   for (let k = 0; k < 3; k += 1) {
@@ -362,17 +368,18 @@ function build(engine: SceneEngine, state: any, focus: KitchenFocus) {
   prep.add(inspector.figure)
   station('prep', prep)
 
-  // The recipe card on its little stand: custom ingredients, allergies and servings (an HTML card opens there).
+  // The recipe card on its little stand (Decision 129): a text surface with the basket, allergies and servings
+  // while choosing, and the finished recipe after serving. Inputs are aligned under it while inspected.
   const recipe = new THREE.Group()
-  recipe.add(box(0.56, 0.72, 0.03, 0xfffaf0, 0, 0.4, 0), box(0.44, 0.06, 0.01, 0xff6f61, 0, 0.66, 0.02),
-    box(0.4, 0.025, 0.01, 0x9aa5b1, 0, 0.52, 0.02), box(0.36, 0.025, 0.01, 0x9aa5b1, 0, 0.44, 0.02),
-    box(0.4, 0.025, 0.01, 0x9aa5b1, 0, 0.36, 0.02), box(0.3, 0.025, 0.01, 0x9aa5b1, 0, 0.28, 0.02),
-    box(0.5, 0.06, 0.2, 0xc98b5a, 0, 0.03, -0.05))
-  recipe.position.set(-2.2, TOP, COUNTER_Z + 0.35)
+  recipe.add(box(0.8, 1.0, 0.03, 0xff6f61, 0, 0.52, -0.02), box(0.6, 0.06, 0.24, 0xc98b5a, 0, 0.03, -0.05))
+  const recipeCard = addSurface(engine, 'recipe', { width: 0.74, height: 0.94, tone: 'card', scale: 1 / 16 })
+  recipeCard.mesh.position.set(0, 0.52, 0.0)
+  recipe.add(recipeCard.mesh)
+  recipe.position.set(-2.25, TOP, COUNTER_Z + 0.3)
   recipe.rotation.x = -0.3
   root.add(recipe)
-  engine.mergeStatic(recipe)
-  engine.makePickable(recipe, { kind: 'recipe', id: 'recipe', label: 'Recipe card: your own ingredients, allergies and servings' })
+  engine.mergeStatic(recipe, [recipeCard.mesh])
+  engine.makePickable(recipe, { kind: 'recipe', id: 'recipe', label: 'Recipe card: your basket, allergies and servings' })
 
   // Stove: cooktop, oven door in the counter front, pot, flame and steam.
   const stove = new THREE.Group()
@@ -567,7 +574,6 @@ function build(engine: SceneEngine, state: any, focus: KitchenFocus) {
       })
     }
     fridge.userData.pick.disabled = !editable
-    recipe.userData.pick.disabled = !editable
     for (const [name, g] of pantryProps) {
       if (!doorOpen && hinge.rotation.y === 0) g.visible = false
       g.userData.chosen.visible = items.includes(name)

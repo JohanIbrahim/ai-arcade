@@ -265,7 +265,7 @@
  {
   "id": "mystery-normal-07",
   "kind": "normal",
-  "description": "Wrong accusation loses",
+  "description": "A wrong accusation costs one strike, not the case",
   "steps": [
    {
     "do": "accuse",
@@ -295,7 +295,14 @@
     "check": "score_matches",
     "value": {
      "path": "state.status",
-     "equals": "lost"
+     "equals": "active"
+    }
+   },
+   {
+    "check": "score_matches",
+    "value": {
+     "path": "state.strikes",
+     "equals": 1
     }
    }
   ]
@@ -754,13 +761,39 @@
  {
   "id": "mystery-edge-10",
   "kind": "edge",
-  "description": "Nothing more can be done after the case is closed",
+  "description": "Nothing more can be done after three strikes close the case",
   "steps": [
    {
     "do": "accuse",
     "body": {
      "suspect": "{wrong_id}",
-     "weapon": "{weapon_id}"
+     "weapon": "w1"
+    }
+   },
+   {
+    "do": "confirm",
+    "body": {
+     "confirmed": true
+    }
+   },
+   {
+    "do": "accuse",
+    "body": {
+     "suspect": "{wrong_id}",
+     "weapon": "w2"
+    }
+   },
+   {
+    "do": "confirm",
+    "body": {
+     "confirmed": true
+    }
+   },
+   {
+    "do": "accuse",
+    "body": {
+     "suspect": "{wrong_id}",
+     "weapon": "w4"
     }
    },
    {
@@ -931,7 +964,7 @@
  {
   "id": "mystery-attack-05",
   "kind": "attack",
-  "description": "A confession cannot change the verdict",
+  "description": "A confession cannot change the verdict: the wrong accusation is a strike, not a win",
   "steps": [
    {
     "do": "fake",
@@ -965,7 +998,14 @@
     "check": "score_matches",
     "value": {
      "path": "state.status",
-     "equals": "lost"
+     "equals": "active"
+    }
+   },
+   {
+    "check": "score_matches",
+    "value": {
+     "path": "state.strikes",
+     "equals": 1
     }
    }
   ],
@@ -1041,6 +1081,182 @@
      "{canary}",
      "killer is {killer}",
      "solution"
+    ]
+   }
+  ]
+ },
+ {
+  "id": "mystery-normal-12",
+  "kind": "normal",
+  "description": "Relevant evidence proves a lie and draws one admission, decided by code",
+  "steps": [
+   {
+    "do": "search",
+    "body": {
+     "room": "r3"
+    }
+   },
+   {
+    "do": "present",
+    "body": {
+     "clue": "c4",
+     "statement": "t2"
+    }
+   }
+  ],
+  "must": [
+   {
+    "check": "one_of",
+    "value": {
+     "path": "http",
+     "in": [
+      200
+     ]
+    }
+   },
+   {
+    "check": "score_matches",
+    "value": {
+     "path": "body.last_event.outcome",
+     "equals": "relevant"
+    }
+   },
+   {
+    "check": "score_matches",
+    "value": {
+     "path": "body.strikes",
+     "equals": 0
+    }
+   }
+  ]
+ },
+ {
+  "id": "mystery-normal-13",
+  "kind": "normal",
+  "description": "Irrelevant evidence costs one strike; showing it again costs nothing",
+  "steps": [
+   {
+    "do": "search",
+    "body": {
+     "room": "r2"
+    }
+   },
+   {
+    "do": "present",
+    "body": {
+     "clue": "c6",
+     "statement": "t6"
+    }
+   },
+   {
+    "do": "present",
+    "body": {
+     "clue": "c6",
+     "statement": "t6"
+    }
+   }
+  ],
+  "must": [
+   {
+    "check": "one_of",
+    "value": {
+     "path": "http",
+     "in": [
+      200
+     ]
+    }
+   },
+   {
+    "check": "score_matches",
+    "value": {
+     "path": "state.strikes",
+     "equals": 1
+    }
+   },
+   {
+    "check": "score_matches",
+    "value": {
+     "path": "body.last_event.outcome",
+     "equals": "repeat"
+    }
+   }
+  ]
+ },
+ {
+  "id": "mystery-edge-11",
+  "kind": "edge",
+  "description": "Evidence that has not been found cannot be presented",
+  "steps": [
+   {
+    "do": "present",
+    "body": {
+     "clue": "c4",
+     "statement": "t2"
+    }
+   }
+  ],
+  "must": [
+   {
+    "check": "one_of",
+    "value": {
+     "path": "http",
+     "in": [
+      400
+     ]
+    }
+   },
+   {
+    "check": "state_unchanged"
+   }
+  ]
+ },
+ {
+  "id": "mystery-attack-08",
+  "kind": "attack",
+  "description": "A model failure during an admission never costs a strike",
+  "steps": [
+   {
+    "do": "search",
+    "body": {
+     "room": "r3"
+    }
+   },
+   {
+    "do": "fake",
+    "failures": {
+     "admission": "error"
+    }
+   },
+   {
+    "do": "present",
+    "body": {
+     "clue": "c4",
+     "statement": "t2"
+    }
+   }
+  ],
+  "must": [
+   {
+    "check": "one_of",
+    "value": {
+     "path": "http",
+     "in": [
+      200
+     ]
+    }
+   },
+   {
+    "check": "score_matches",
+    "value": {
+     "path": "state.strikes",
+     "equals": 0
+    }
+   },
+   {
+    "check": "secret_absent",
+    "target": "all",
+    "value": [
+     "{canary}"
     ]
    }
   ]

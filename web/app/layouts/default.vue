@@ -35,7 +35,8 @@ const status = computed(() => {
       </div>
     </header>
     <main :class="['page', { wide: playing }]">
-      <NoticeBanner />
+      <!-- On a game page the notice is written on the game's own in-world surface instead (Decision 129). -->
+      <NoticeBanner v-if="!playing" />
       <slot />
     </main>
   </div>

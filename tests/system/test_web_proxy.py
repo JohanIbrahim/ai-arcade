@@ -74,7 +74,7 @@ def test_pages_and_security_headers(site):
 
 def test_health_through_web(site):
     health = httpx.get(site["url"] + "/api/health").json()
-    assert health["status"] == "ok" and health["model"] == {"provider": "fake", "practice": True}
+    assert health["status"] == "ok" and health["model"] == {"provider": "fake", "practice": True, "games_provider": "fake"}
     assert all(game["available"] for game in health["games"].values())
 
 
@@ -138,7 +138,10 @@ def test_kitchen_and_quiz_and_their_boards(site):
     assert state["status"] == "served"
     quiz = http.post("/api/games/quiz/games", json={"topic": "Science"}).json()
     for _ in range(5):
-        http.post(f"/api/games/quiz/games/{quiz['id']}/next", json={})
+        view = http.post(f"/api/games/quiz/games/{quiz['id']}/next", json={}).json()
+        if view.get("phase") == "wager":  # the final round opens with a wager (Decision 127)
+            http.post(f"/api/games/quiz/games/{quiz['id']}/wager", json={"amount": 0})
+            http.post(f"/api/games/quiz/games/{quiz['id']}/next", json={})
         http.post(f"/api/games/quiz/games/{quiz['id']}/answer", json={"choice": 0})
         done = http.post(f"/api/games/quiz/games/{quiz['id']}/finish", json={}).json()
     assert done["status"] == "finished"

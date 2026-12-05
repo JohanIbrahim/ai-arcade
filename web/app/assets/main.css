@@ -324,3 +324,27 @@ details.help ul { padding-left: 1.1rem; margin: .6rem 0 0; }
 .walk-hint kbd { display: inline-block; min-width: 1.35em; margin-right: .15em; padding: 0 .3em; border-radius: 4px; font: 700 .75rem/1.4 inherit;
   text-align: center; background: #2a2d3a; border: 1px solid #4a4e60; color: #fff; }
 @media (max-width: 640px) { .walk-hint { display: none; } }
+
+/* ---- In-world surfaces (Decision 129): HTML controls aligned to a surface while it is inspected ---- */
+.surface-ui { position: absolute; z-index: 8; pointer-events: none; }
+.surface-ui > * { pointer-events: auto; }
+.surface-tabs { position: absolute; left: 3%; right: 3%; top: -2.6rem; display: flex; gap: .35rem; flex-wrap: wrap; justify-content: center; }
+.surface-tabs button[aria-pressed="true"] { background: var(--game); color: #111; border-color: var(--game); }
+.surface-controls { position: absolute; left: 3%; right: 3%; bottom: 3%; display: flex; gap: .45rem; flex-wrap: wrap;
+  align-items: center; justify-content: center; padding: .45rem .55rem; border-radius: 10px;
+  background: rgba(10, 12, 18, .82); border: 1px solid color-mix(in srgb, var(--game) 60%, transparent); }
+.surface-controls input, .surface-controls select { padding: .45rem .6rem; min-width: 0; flex: 1 1 10rem; font-size: 1rem; }
+.surface-controls label { margin: 0; display: flex; gap: .35rem; align-items: center; flex: 1 1 12rem; font-size: .9rem; }
+.surface-controls .status { flex-basis: 100%; text-align: center; font-size: .9rem; margin: 0; }
+.surface-controls .error { color: #ffb4ab; }
+.surface-pager { position: absolute; left: calc(100% + .4rem); top: 35%; display: flex; flex-direction: column; gap: .3rem; }
+@media (max-width: 900px) { .surface-pager { left: auto; right: .3rem; top: auto; bottom: calc(100% + 2.9rem); flex-direction: row; } }
+.surface-pager button { min-height: 0; padding: .15rem .55rem; }
+.surface-leave { position: absolute; left: 50%; top: calc(100% + .5rem); transform: translateX(-50%); white-space: nowrap; }
+.scene-card.compact { width: auto; display: flex; gap: .5rem; align-items: center; padding: .5rem 2.2rem .5rem .6rem; }
+.cinematic-skip { position: absolute; z-index: 14; right: 1rem; bottom: 1rem; }
+.stage-dim { position: absolute; inset: 0; z-index: 5; pointer-events: none; background: radial-gradient(ellipse at center, transparent 40%, rgba(40, 0, 0, .55)); transition: opacity .8s; }
+@media (max-width: 700px) {
+  .surface-tabs { top: auto; bottom: calc(100% + .3rem); }
+  .surface-controls input, .surface-controls select { flex-basis: 100%; }
+}

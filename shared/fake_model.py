@@ -65,6 +65,17 @@ def _chef(prompt):
     })
 
 
+def _critic(prompt):
+    """A TV-judge line about an ingredient really in the dish (and the theme when there is one)."""
+    found = re.search(r"Ingredients: ([^;\n]+)", prompt)
+    first = found.group(1).split(",")[0].strip() if found else "the main ingredient"
+    theme = re.search(r"tonight's theme, '([^']+)'", prompt)
+    comment = f"Comforting, well seasoned and neatly put together: that {first} carries the plate"
+    comment += f", and it is a fair nod to {theme.group(1).lower()}." if theme else "."
+    return json.dumps({"score": 8, "comment": comment,
+                       "improvement": "Add something fresh and sharp to lift the dish."})
+
+
 QUIZ_BANK = [
     {"question": "Which planet is known as the Red Planet?", "options": ["Mars", "Venus", "Jupiter", "Mercury"]},
     {"question": "What is the capital city of Japan?", "options": ["Tokyo", "Kyoto", "Osaka", "Nagoya"]},
@@ -89,8 +100,8 @@ def _professor(prompt):
     options = re.findall(r"^([0-3])\) (.+)$", prompt, re.MULTILINE)
     for index, text in options:
         if text.strip() in QUIZ_KNOWN:
-            return json.dumps({"choice": int(index), "reason": f"{text.strip()} is a well-known fact."})
-    return json.dumps({"choice": 1, "reason": "A careful guess."})
+            return json.dumps({"choice": int(index), "reason": f"{text.strip()} is a well-known fact.", "confidence": 90})
+    return json.dumps({"choice": 1, "reason": "A careful guess.", "confidence": 40})
 
 
 FAKE_ANSWERS = {
@@ -98,6 +109,7 @@ FAKE_ANSWERS = {
         "suspect": _suspect,
         "atmosphere": "Rain taps on the tall windows. Somewhere upstairs a floorboard creaks, then falls silent.",
         "consult": _consult,
+        "admission": lambda prompt: _line(prompt, r"Admission: (.+)", "I lied to you. I am sorry."),
         "default": "The mansion is quiet. Nobody answers.",
     },
     "kitchen": {
@@ -106,17 +118,16 @@ FAKE_ANSWERS = {
         "nutritionist": json.dumps({"calories_per_serving": 420,
                                     "tip": "Serve with a green salad to add fibre.",
                                     "allergens_found": []}),
-        "critic": json.dumps({"score": 8, "comment": "Comforting, well seasoned and neatly put together.",
-                              "improvement": "Add something fresh and sharp to lift the dish."}),
+        "critic": _critic,
         "default": "{}",
     },
     "quiz": {
         "writer": _writer,
         "fact_checker": json.dumps({"verified": True, "note": "Clear wording and exactly one correct option."}),
         "host": json.dumps({"line": "Here is our next question, contestants. Think carefully, the clock is running!"}),
-        "rookie": lambda prompt: json.dumps({"choice": 0, "reason": "The first one always feels right to me."}),
+        "rookie": lambda prompt: json.dumps({"choice": 0, "reason": "The first one always feels right to me.", "confidence": 85}),
         "professor": _professor,
-        "joker": lambda prompt: json.dumps({"choice": 2, "reason": "Option two made me laugh, so it must be true."}),
+        "joker": lambda prompt: json.dumps({"choice": 2, "reason": "Option two made me laugh, so it must be true.", "confidence": 35}),
         "default": "{}",
     },
 }

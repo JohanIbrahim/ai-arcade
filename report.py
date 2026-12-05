@@ -66,9 +66,15 @@ SCENARIOS = {
         ("WAIT", "orders/{id}", None),
     ],
     "quiz": [("POST", "games", {"topic": "World History"})] + [
-        step for _ in range(5) for step in (("POST", "games/{id}/next", {}),
+        step for _ in range(4) for step in (("POST", "games/{id}/next", {}),
                                             ("POST", "games/{id}/answer", {"choice": 0}),
                                             ("POST", "games/{id}/finish", {}))
+    ] + [
+        # The final round is a wager round (Decision 127): the first "next" opens the wager phase (no model
+        # call), the wager locks at once, the second "next" writes the question. Still 30 model calls a game.
+        ("POST", "games/{id}/next", {}), ("POST", "games/{id}/wager", {"amount": 0}),
+        ("POST", "games/{id}/next", {}), ("POST", "games/{id}/answer", {"choice": 0}),
+        ("POST", "games/{id}/finish", {}),
     ],
 }
 EXPECTED_CALLS = {"mystery": 5, "kitchen": 3, "quiz": 30}

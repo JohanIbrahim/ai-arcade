@@ -141,6 +141,7 @@ class Game:
         self.asked = []
         self.history = []
         self.spend = new_spend()
+        self.final = None  # the wager round's state (Decision 127), saved with the game
 
     def to_dict(self):
         return dict(self.__dict__)
@@ -150,14 +151,69 @@ class Game:
         game = cls.__new__(cls)
         game.__dict__.update(data)
         game.__dict__.setdefault("spend", new_spend())
+        game.__dict__.setdefault("final", None)
         return game
+
+    # ---- the final wager round (Decision 127) ----
+    def wager_closed(self, now=None):
+        final = self.final or {}
+        return (now if now is not None else clock()) > final.get("deadline", 0) + rules.GRACE_SECONDS
+
+    def all_locked(self):
+        final = self.final or {}
+        return bool(final.get("locked", {}).get("player")) or self.wager_closed()
+
+    def open_wagers(self):
+        """Start the wager phase; the question is not written yet. AI wagers come from code (rules.ai_wager)."""
+        self.final = {
+            "deadline": clock() + rules.WAGER_SECONDS,
+            "previous": dict(self.scores),
+            "wagers": {name: rules.ai_wager(name, self.scores) for name in CONTESTANTS},
+            "locked": {name: True for name in CONTESTANTS},
+            "settled": False,
+        }
+        self.phase = "wager"
+        return self.view()
+
+    def wager(self, player, amount):
+        if player != self.player_id:
+            raise problem(404, "No such game.", "not_found")
+        if self.phase != "wager":
+            raise problem(409, "There is no wager to place right now.", "no_wager")
+        if self.final["locked"].get("player"):
+            raise problem(409, "Your wager is already locked.", "wager_locked")
+        if self.wager_closed():
+            raise problem(409, "The wager time is over: your wager is 0.", "wager_closed")
+        most = int(self.final["previous"].get("player", 0))
+        if not rules.valid_wager(amount, most):
+            raise problem(400, f"Wager a whole number from 0 to {most}.", "bad_wager")
+        self.final["wagers"]["player"] = amount
+        self.final["locked"]["player"] = True
+        return self.view()
+
+    def reveal_final(self):
+        """After every wager is locked (or the deadline passed), write the final question. If writing fails the
+        scores and wagers stay as saved, unsettled, so the same call can be retried safely."""
+        if not self.all_locked():
+            raise problem(409, "Wagers are still open.", "wager_open")
+        self.final["wagers"].setdefault("player", 0)
+        self.final["locked"]["player"] = True
+        question = write_question(self.topic, self.round + 1, self.asked, self.spend)
+        return self.present(question)
 
     def next_round(self):
         if self.status != "active":
             raise problem(409, "This game is finished. Start a new one.", "game_over")
         if self.phase == "asking":
             raise problem(409, "Finish this round first.", "round_open")
+        if self.phase == "wager":
+            return self.reveal_final()
+        if self.round + 1 == rules.ROUNDS and self.final is None:
+            return self.open_wagers()
         question = write_question(self.topic, self.round + 1, self.asked, self.spend)
+        return self.present(question)
+
+    def present(self, question):
         mixed = rules.shuffled(question.model_dump())
         self._answer_key = mixed.pop("correct")
         self.current_question = mixed
@@ -192,14 +248,23 @@ class Game:
         result = run_panel(self.current_question, include_contents, self.spend)
         choices = {"player": self.player_choice}
         choices.update({name: result["contestants"][name]["choice"] for name in CONTESTANTS})
-        self.scores = rules.score(self.scores, self._answer_key, choices)
-        self.history.append({
+        final = self.final is not None and not self.final.get("settled") and self.round == rules.ROUNDS
+        if final:  # settled once, on the server; no normal points in the final round
+            self.scores = rules.settle_final(self.final["previous"], self._answer_key, choices, self.final["wagers"])
+            self.final["settled"] = True
+        else:
+            self.scores = rules.score(self.scores, self._answer_key, choices)
+        entry = {
             "round": self.round, "question": self.current_question["question"],
             "options": self.current_question["options"], "correct": self._answer_key,
             "player_choice": self.player_choice, "late": self.late,
             "contestants": result["contestants"], "host": result["host"], "fact_check": result["fact_check"],
             "scores": dict(self.scores),
-        })
+        }
+        if final:
+            entry["wagers"] = dict(self.final["wagers"])
+            entry["previous"] = dict(self.final["previous"])
+        self.history.append(entry)
         logs.log_event("INFO", "round_finished", game=GAME, game_id=self.game_id, round=self.round,
                        player_correct=self.player_choice == self._answer_key, late=self.late)
         self.phase = "ready"
@@ -215,6 +280,23 @@ class Game:
             return 0
         return max(0, int(round(self.asked_at + rules.ANSWER_SECONDS - clock())))
 
+    def wager_view(self):
+        if not self.final:
+            return None
+        final = self.final
+        reveal = self.all_locked()
+        return {
+            "open": self.phase == "wager" and not reveal,
+            "seconds_left": max(0.0, round(final["deadline"] - clock(), 2)) if self.phase == "wager" else 0,
+            "wager_seconds": rules.WAGER_SECONDS,
+            "max": int(final["previous"].get("player", 0)),
+            "locked": bool(final["locked"].get("player")),
+            "player": final["wagers"].get("player"),
+            # Bets stay hidden until every wager is locked or the deadline has passed.
+            "wagers": dict(final["wagers"], player=final["wagers"].get("player", 0)) if reveal else None,
+            "settled": bool(final.get("settled")),
+        }
+
     def view(self):
         return {
             "id": self.game_id, "topic": self.topic, "round": self.round, "rounds": rules.ROUNDS,
@@ -223,6 +305,10 @@ class Game:
             "seconds_left": self.seconds_left(), "answer_seconds": rules.ANSWER_SECONDS,
             "answered": self.answered, "player_choice": self.player_choice, "late": self.late,
             "history": list(self.history),
+            "final_round": self.phase == "wager" or (self.final is not None and self.round == rules.ROUNDS),
+            "wager": self.wager_view(),
+            "profiles": rules.PROFILES,
+            "champions": rules.champions(self.scores) if self.status == "finished" else [],
             "steps_used": self.spend["steps"],
             "tokens_used": self.spend["tokens"],
         }

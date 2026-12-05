@@ -71,7 +71,10 @@ def test_scenarios_are_the_handout_scripts():
     assert report.SCENARIOS["kitchen"][0][2]["ingredients"] == ["chicken breast", "garlic", "olive oil", "lemon",
                                                                 "rosemary"]
     quiz = [path for _, path, _ in report.SCENARIOS["quiz"]]
-    assert quiz.count("games/{id}/next") == quiz.count("games/{id}/answer") == quiz.count("games/{id}/finish") == 5
+    assert quiz.count("games/{id}/answer") == quiz.count("games/{id}/finish") == 5
+    # The final round is a wager round: one extra "next" opens the wager phase, then one wager (Decision 127).
+    assert quiz.count("games/{id}/next") == 6 and quiz.count("games/{id}/wager") == 1
+    assert quiz.index("games/{id}/wager") == len(quiz) - 4
     assert report.SCENARIOS["quiz"][0][2] == {"topic": "World History"}
 
 

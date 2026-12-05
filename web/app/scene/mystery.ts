@@ -10,6 +10,7 @@ import type { SceneEngine } from './engine'
 import type { SceneModule } from './types'
 import { Walker, solidsOf } from './walker'
 import { environment, surfaces, worldUV, type Pattern } from './textures'
+import { addSurface } from './surface'
 
 /** Local selection from the page. hover is 'kind:id' of the object under the mouse (from the engine). */
 export interface MysteryFocus { suspect?: string, room?: string, desk?: boolean, pending?: string, hover?: string,
@@ -18,7 +19,13 @@ export interface MysteryFocus { suspect?: string, room?: string, desk?: boolean,
   /** The suspect whose reply is streaming in now: a talking gesture while words arrive. */
   talking?: string
   /** A one-shot reaction the page asks for after a NEW server verdict (keyed, so it never replays). */
-  reaction?: { key: string, kind: 'won' | 'lost', accused?: string } | null }
+  reaction?: { key: string, kind: 'won' | 'lost', accused?: string } | null
+  /** The detective's flashlight (F): a local look only. */
+  flashlight?: boolean
+  /** The escape after the third strike (keyed, plays once): the lights die and lightning cracks. */
+  escape?: { key: string } | null
+  /** Text for the in-world surfaces (notebook, board), drawn by GameScene. */
+  surfaces?: Record<string, unknown> }
 
 // Four room plots around a central hall (x, z of the room's centre). The front edge (+z) is open: a cutaway.
 const ROOM_SPOTS: [number, number][] = [[-4.4, -2.9], [4.4, -2.9], [-4.4, 2.6], [4.4, 2.6]]
@@ -166,7 +173,7 @@ function build(engine: SceneEngine, state: any, focus: MysteryFocus) {
   }
 
   // ---- rooms ----
-  interface RoomBits { floor: THREE.Mesh, ring: THREE.Group, marker: THREE.Group, lamp: THREE.PointLight }
+  interface RoomBits { floor: THREE.Mesh, ring: THREE.Group, marker: THREE.Group, lamp: THREE.PointLight, glint: THREE.Mesh }
   const roomBits = new Map<string, RoomBits>()
   const rooms: any[] = (state?.rooms ?? []).slice(0, ROOM_SPOTS.length)
   rooms.forEach((room, index) => {
@@ -227,12 +234,21 @@ function build(engine: SceneEngine, state: any, focus: MysteryFocus) {
     marker.visible = false
     group.add(marker)
 
+    // A faint glint where something may be hidden: shown only for an UNSEARCHED room the detective can reach
+    // (every room has one in the same spot, so it says nothing about the solution).
+    const glint = new THREE.Mesh(t(new THREE.OctahedronGeometry(0.11)), mat(0xfff0c0, { emissive: 0xffe08a,
+      emissiveIntensity: 1.6, transparent: true, opacity: 0.75 }))
+    glint.position.set(-outer * 0.9, 0.55, 0.9)
+    glint.visible = false
+    glint.userData.live = true
+    group.add(glint)
+
     engine.makePickable(floor, { kind: 'room', id: room.id, label: `Room: ${room.name}` })
     // A revealed clue marker selects its room, like the floor: the notebook shows what was found there.
     engine.makePickable(marker, { kind: 'room', id: room.id, label: `Clue found in the ${room.name}` })
     solidsOf(group, solids)
-    engine.mergeStatic(group, [floor, ring, marker])
-    roomBits.set(room.id, { floor, ring, marker, lamp })
+    engine.mergeStatic(group, [floor, ring, marker, glint])
+    roomBits.set(room.id, { floor, ring, marker, lamp, glint })
   })
 
   function furnish(group: THREE.Group, theme: Theme, outer: number) {
@@ -432,48 +448,43 @@ function build(engine: SceneEngine, state: any, focus: MysteryFocus) {
   engine.mergeStatic(desk, [deskRing])
   engine.makePickable(desk, { kind: 'files', id: 'desk', label: 'Case files desk: consult the files' })
 
-  // ---- the detective's notebook on the desk: everything found so far (public data only) ----
+  // ---- the detective's notebook, propped open on a reading stand on the desk (Decision 129) ----
+  // Its right-hand page is a text surface: the interview, the evidence to present, the case files, the clues and
+  // the brief all appear here (public data only). The page aligns real inputs to it while the player inspects it.
   const notebook = new THREE.Group()
-  notebook.add(box(0.52, 0.07, 0.38, 0x7a2a22, 0, 0, 0), box(0.48, 0.05, 0.34, 0xf2ead6, 0.01, 0.045, 0),
-    box(0.04, 0.012, 0.4, GOLD, -0.12, 0.075, 0))
-  notebook.position.set(0.55, 0.92, 4.38)
-  notebook.rotation.y = -0.25
+  notebook.add(box(1.34, 0.96, 0.05, 0x7a2a22, 0, 0, -0.04), box(0.05, 0.98, 0.07, GOLD, -0.67, 0, -0.02),
+    box(0.9, 0.06, 0.14, 0x4a3020, 0, -0.5, 0.04))
+  const notebookPage = addSurface(engine, 'notebook', { width: 1.24, height: 0.88, tone: 'paper', scale: 1 / 17 })
+  notebookPage.mesh.position.set(0, 0, 0.0)
+  notebook.add(notebookPage.mesh)
+  notebook.position.set(0.35, 1.38, 4.32)
+  notebook.rotation.set(-0.32, -0.08, 0)
   root.add(notebook)
-  engine.mergeStatic(notebook)
-  const notebookRing = outline(0.8, 0.62)
-  notebookRing.position.set(0.55, 0.9, 4.38)
-  notebookRing.rotation.y = -0.25
+  engine.mergeStatic(notebook, [notebookPage.mesh])
+  const notebookRing = outline(1.4, 0.5)
+  notebookRing.position.set(0.35, 0.9, 4.3)
   root.add(notebookRing)
-  engine.makePickable(notebook, { kind: 'notebook', id: 'notebook', label: 'Notebook: review the evidence you found' })
+  engine.makePickable(notebook, { kind: 'notebook', id: 'notebook', label: 'Notebook: interviews, evidence and clues' })
 
-  // ---- the evidence board on an easel beside the desk: where the accusation is made ----
+  // ---- the evidence board on an easel beside the desk: strikes, the accusation and the verdict ----
   const board = new THREE.Group()
   const legWood = 0x4a3020
-  board.add(at(cyl(0.035, 0.04, 1.9, legWood, 6), -0.45, 0.95, 0, 0.12, 0.08), at(cyl(0.035, 0.04, 1.9, legWood, 6), 0.45, 0.95, 0, 0.12, -0.08),
-    at(cyl(0.035, 0.04, 1.9, legWood, 6), 0, 0.9, -0.35, -0.2, 0),
-    box(1.3, 0.95, 0.06, 0x5a3a22, 0, 1.45, 0.08), box(1.18, 0.83, 0.07, 0xb07a46, 0, 1.45, 0.09))
-  suspects.forEach((_, index) => {
-    const costume = COSTUMES[index % COSTUMES.length]!
-    const col = index % 3
-    const row = Math.floor(index / 3)
-    board.add(box(0.22, 0.26, 0.015, 0xf4ecd8, -0.38 + col * 0.38, 1.66 - row * 0.36, 0.13),
-      box(0.16, 0.16, 0.017, costume.coat, -0.38 + col * 0.38, 1.69 - row * 0.36, 0.135),
-      sphere(0.025, 0xc0392b, -0.38 + col * 0.38, 1.79 - row * 0.36, 0.14, 6, 4))
-  })
-  for (let k = 0; k < 3; k += 1) board.add(box(0.26, 0.08, 0.015, 0xf8f4ea, -0.36 + k * 0.36, 1.12, 0.13))
-  const string = box(0.9, 0.012, 0.01, 0xc0392b, 0, 1.5, 0.15)
-  string.rotation.z = 0.35
-  board.add(string)
-  board.position.set(-1.25, 0, 4.05)
-  board.rotation.y = 0.45
+  board.add(at(cyl(0.035, 0.04, 2.0, legWood, 6), -0.55, 1.0, -0.02, -0.08, 0.08), at(cyl(0.035, 0.04, 2.0, legWood, 6), 0.55, 1.0, -0.02, -0.08, -0.08),
+    at(cyl(0.035, 0.04, 2.0, legWood, 6), 0, 0.95, -0.35, -0.2, 0),
+    box(1.66, 1.2, 0.06, 0x5a3a22, 0, 1.55, 0.08))
+  const boardFace = addSurface(engine, 'board', { width: 1.54, height: 1.08, tone: 'cork', scale: 1 / 15 })
+  boardFace.mesh.position.set(0, 1.55, 0.115)
+  board.add(boardFace.mesh)
+  board.position.set(-1.35, 0, 4.0)
+  board.rotation.y = -0.15
   root.add(board)
   solidsOf(board, solids, 0.04)
-  engine.mergeStatic(board)
-  const boardRing = outline(1.3, 0.8)
-  boardRing.position.set(-1.25, 0.05, 4.05)
-  boardRing.rotation.y = 0.45
+  engine.mergeStatic(board, [boardFace.mesh])
+  const boardRing = outline(1.6, 0.8)
+  boardRing.position.set(-1.35, 0.05, 4.0)
+  boardRing.rotation.y = -0.15
   root.add(boardRing)
-  engine.makePickable(board, { kind: 'board', id: 'board', label: 'Evidence board: make your accusation' })
+  engine.makePickable(board, { kind: 'board', id: 'board', label: 'Evidence board: strikes and the accusation' })
 
   // ---- the detective: the player's own character (WASD), in a tweed Inverness coat and deerstalker ----
   // Same proportions as the suspects, but with separate legs and arms that pivot at the hip and shoulder so the
@@ -520,6 +531,43 @@ function build(engine: SceneEngine, state: any, focus: MysteryFocus) {
   const lantern = new THREE.PointLight(0xffc98a, 2.2, 3.5, 1.8)
   lantern.position.set(0, 1.9, 0.4)
   detective.add(lantern)
+  // The flashlight (F): always in the scene so switching it never recompiles shaders; off = intensity 0.
+  const flashlight = new THREE.SpotLight(0xfff1d6, 0, 9, 0.42, 0.55, 1.4)
+  flashlight.position.set(0.25, 1.35, 0.25)
+  flashlight.target.position.set(0, 0.2, 4)
+  detective.add(flashlight, flashlight.target)
+  const FLASH = { low: 14, medium: 18, high: 22 }[engine.qualityLevel]
+
+  // Dust motes in the lamplight: how many follows graphics quality (none on low); they drift only while the
+  // flashlight is on (where they show), so the scene still renders on demand the rest of the time.
+  const DUST = { low: 0, medium: 140, high: 280 }[engine.qualityLevel]
+  let dust: THREE.Points | null = null
+  if (DUST) {
+    const positions = new Float32Array(DUST * 3)
+    for (let i = 0; i < DUST; i += 1) {
+      positions[i * 3] = (Math.random() - 0.5) * 14
+      positions[i * 3 + 1] = 0.3 + Math.random() * 2.6
+      positions[i * 3 + 2] = (Math.random() - 0.5) * 10
+    }
+    const geometry = t(new THREE.BufferGeometry())
+    geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3))
+    dust = new THREE.Points(geometry, t(new THREE.PointsMaterial({ color: 0xffe6b8, size: 0.035, transparent: true,
+      opacity: 0.45, depthWrite: false })))
+    root.add(dust)
+  }
+  function dustStep(dt: number) {
+    if (!dust || !flashOn) return false
+    const attr = dust.geometry.getAttribute('position') as THREE.BufferAttribute
+    const array = attr.array as Float32Array
+    for (let i = 0; i < DUST; i += 1) {
+      array[i * 3 + 1]! -= dt * 0.05
+      array[i * 3]! += Math.sin((array[i * 3 + 1]! + i) * 2) * dt * 0.03
+      if (array[i * 3 + 1]! < 0.2) array[i * 3 + 1] = 2.9
+    }
+    attr.needsUpdate = true
+    return true
+  }
+  let flashOn = false
 
   // People are round obstacles; everything else comes from the built furniture and walls.
   const circles = [...figures.values()].map(bits => ({ x: bits.group.position.x, z: bits.group.position.z, r: 0.33 }))
@@ -592,6 +640,27 @@ function build(engine: SceneEngine, state: any, focus: MysteryFocus) {
     })
   }
 
+  let escapedKey = ''
+  const lamps = [...roomBits.values()].map(bits => bits.lamp)
+  function runEscape() {
+    let time = 0
+    const LENGTH = 3.2
+    const start = lamps.map(lamp => lamp.intensity)
+    const hall = hallLight.intensity
+    const keyStart = key.intensity
+    engine.animate('escape', (dt) => {
+      time = Math.min(LENGTH, time + dt)
+      const k = time / LENGTH
+      const flicker = k < 0.6 ? (Math.sin(time * 40) > 0.2 ? 1 : 0.35) : 1
+      lamps.forEach((lamp, i) => { lamp.intensity = start[i]! * (1 - k) * flicker })
+      hallLight.intensity = hall * (1 - k * 0.85) * flicker
+      key.intensity = keyStart * (1 - k * 0.6)
+      // Two lightning flashes through the moonlit windows.
+      rim.intensity = (time > 0.9 && time < 1.05) || (time > 1.3 && time < 1.4) ? 4 : 0.55 + k * 0.4
+      return time < LENGTH
+    })
+  }
+
   let lastSelection = ''
   function update(next: any, nextFocus: MysteryFocus = {}) {
     const locked = !next || ['won', 'lost', 'confirming'].includes(next.status)
@@ -614,7 +683,7 @@ function build(engine: SceneEngine, state: any, focus: MysteryFocus) {
     setOutline(notebookRing, mode('notebook:notebook', nextFocus.prop === 'notebook'))
     setOutline(boardRing, mode('board:board', nextFocus.prop === 'board'))
     desk.userData.pick.disabled = locked
-    board.userData.pick.disabled = locked
+    board.userData.pick.disabled = false // the verdict and a new case live on the board
     first = false
 
     const talking = nextFocus.talking ?? ''
@@ -648,6 +717,42 @@ function build(engine: SceneEngine, state: any, focus: MysteryFocus) {
           return time < 0.35
         })
       }
+    }
+
+    // Glints on unsearched rooms in reach (hover is what E would use, or the mouse).
+    let glinting = false
+    for (const room of next?.rooms ?? []) {
+      const bits = roomBits.get(room.id)
+      if (!bits) continue
+      bits.glint.visible = !room.searched && !locked && nextFocus.hover === `room:${room.id}`
+      glinting ||= bits.glint.visible
+    }
+    if (glinting && !engine.reducedMotion) {
+      engine.animate('glint', (dt) => {
+        let any = false
+        for (const bits of roomBits.values()) {
+          if (!bits.glint.visible) continue
+          any = true
+          bits.glint.rotation.y += dt * 1.8
+          bits.glint.position.y = 0.55 + Math.sin(bits.glint.rotation.y * 1.5) * 0.06
+        }
+        return any
+      })
+    }
+
+    // The flashlight.
+    const wantFlash = !!nextFocus.flashlight
+    if (wantFlash !== flashOn) {
+      flashOn = wantFlash
+      flashlight.intensity = flashOn ? FLASH : 0
+      if (flashOn && dust && !engine.reducedMotion) engine.loop('dust', dustStep)
+    }
+
+    // The escape: lamps gutter out, lightning flashes twice, then the hall stays dark and cold.
+    const escape = nextFocus.escape
+    if (escape && escape.key !== escapedKey) {
+      escapedKey = escape.key
+      runEscape()
     }
 
     const wanted = nextFocus.pending ?? ''
