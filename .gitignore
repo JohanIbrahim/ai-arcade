@@ -32,6 +32,9 @@ calls.jsonl
 # Read-only framework examples (may hold keys)
 reference/
 
+# Course brief and handout: kept locally, not published
+docs/spec/
+
 # Raw report data only. reports/ and evals/results/ themselves are committed (Decision 1).
 reports/raw/
 

@@ -18,7 +18,7 @@
 ## Files
 
 Built with `py -3.12 scripts\build_player.py --dist "%USERPROFILE%\AIArcadeBuild-1.2.1" --version 1.2.1` from
-commit `eb647c8`; the web app was built from the same code in that run.
+commit `b2d298b`; the web app was built from the same code in that run.
 
 | File | SHA-256 |
 |---|---|
