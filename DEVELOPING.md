@@ -59,7 +59,7 @@ python scripts/stop.py
 | `tests/` | `shared/` (logs, tracing, service helpers), `system/` (real processes), `attacks/` (the attack suite) |
 | `scripts/` | setup, start, stop, adk_web, scan_secrets, run_attacks, selfcheck, player launcher and bundle builder |
 | `docker/`, `Dockerfile`, `docker-compose.yml`, `Caddyfile` | Containers, generated secrets and HTTPS |
-| `docs/` | The brief and handout (`spec/`), per-stage notes (`NOTES/`), `DECISIONS.md` (every deviation and why) |
+| `docs/` | Per-stage notes (`NOTES/`), `DECISIONS.md` (every deviation and why), run guides, 3D notes, screenshots and proof |
 | `arcade.json` | The map of pages and endpoints the instructor's checker reads |
 
 ## Ports

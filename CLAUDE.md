@@ -7,7 +7,7 @@ Three AI games behind one FastAPI gateway and one Nuxt 4 web app.
 - Quiz Showdown = Google ADK, folder quiz/
 - gateway/ owns accounts, JWT cookies, rate limits, results, leaderboards.
 - web/ (Nuxt 4) is the only thing the browser talks to.
-Specs: docs/spec/STUDENT_BRIEF.md (what to hand in, marking) and docs/spec/BACKEND_LOGIC_HANDOUT.pdf (55 pages, stages 1-11; read it 20 pages at a time).
+Specs (kept locally, git-ignored, not in the repository): docs/spec/STUDENT_BRIEF.md (what to hand in, marking) and docs/spec/BACKEND_LOGIC_HANDOUT.pdf (55 pages, stages 1-11; read it 20 pages at a time).
 Framework examples (read-only, git-ignored): reference/twenty_questions_game and reference/SupportDesk_Langgraph (LangGraph), reference/crewai and reference/CrewAi_SupportDesk (CrewAI), reference/google_adk (ADK). Copy their structure and import style, not their bugs.
 
 ## Golden rule
@@ -37,7 +37,7 @@ evals/ cases/ graders.py run.py results/
 tests/ shared/ system/ attacks/ helpers/
 scripts/ setup.py start.py stop.py tidy_env.py api_docs.py ask_fake.py check_settings.py adk_web.py run_attacks.py scan_secrets.py selfcheck.py build_player.py
 docker/ make_secrets.py entrypoint.sh
-docs/ spec/ NOTES/ attacks/ screenshots/ DECISIONS.md
+docs/ spec/ (local only) NOTES/ attacks/ screenshots/ DECISIONS.md
 reference/ (git-ignored)
 Root files: report.py arcade.json docker-compose.yml Caddyfile README.md DEVELOPING.md ARCHITECTURE.md HARNESS.md SECURITY.md PRODUCTION.md .env.example .gitignore
 

@@ -27,6 +27,10 @@ commit `2e1c328`; the web app was built from the same code in that run.
 
 Check a download in Command Prompt: `certutil -hashfile AI-Arcade-Setup-1.2.1.exe SHA256`.
 
+These checksums are for the local Windows build tested below. Pushing the `v1.2.1` tag also starts the
+`release-player` GitHub Actions workflow, which builds Windows and Linux bundles from the tag and attaches them to
+the release under the same names; those files are rebuilt, so their checksums differ from this table.
+
 ## Checks run on this build
 
 - The build's own audit (no `.env`, databases, keys, settings, logs or developer data in the bundle): passed.
