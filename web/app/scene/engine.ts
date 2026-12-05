@@ -69,6 +69,9 @@ export class SceneEngine {
   readonly controls: OrbitControls
   readonly tracker = new Tracker()
   readonly pickables: THREE.Object3D[] = []
+  /** In-world text surfaces by id (scene/surface.ts), filled by the scene; GameScene feeds them the page's text. */
+  readonly surfaces = new Map<string, { mesh: THREE.Mesh, width: number, height: number, pages: number,
+    set: (content: any) => number }>()
   reducedMotion: boolean
   private quality: Quality
   private frame = 0
@@ -116,6 +119,8 @@ export class SceneEngine {
     this.controls.maxAzimuthAngle = azimuth + view.azimuthRange
     this.controls.update()
     this.controls.saveState()
+    this.homeLimits = { minPolar: view.minPolar, maxPolar: view.maxPolar, minAz: this.controls.minAzimuthAngle,
+      maxAz: this.controls.maxAzimuthAngle }
     this.controls.addEventListener('change', this.requestCameraRender)
     // The player grabbing the camera interrupts any flight at once (and safely: the view stays where it is).
     this.controls.addEventListener('start', () => { this.animations.delete('camera') })
@@ -181,6 +186,7 @@ export class SceneEngine {
 
   resetCamera() {
     this.animations.delete('camera')
+    this.restoreLimits()
     this.controls.minDistance = this.homeMinDistance
     this.controls.reset()
     this.requestRender()
@@ -204,12 +210,16 @@ export class SceneEngine {
       this.camera.position.lerpVectors(fromPos, position, eased)
       this.controls.target.lerpVectors(fromTarget, target, eased)
       this.controls.update()
+      if (time >= duration && this.restoreAfterFlight) { this.restoreAfterFlight = false; this.restoreLimits() }
       return time < duration
     })
   }
 
+  private restoreAfterFlight = false
+
   /** Fly back to a view saved before a close-up (the walking view), with the normal zoom limit restored. */
   flyBack(position: THREE.Vector3, target: THREE.Vector3, duration = 0.6) {
+    this.restoreAfterFlight = this.inspecting
     this.flyTo(position, target, duration)
     this.controls.minDistance = Math.min(this.homeMinDistance, position.distanceTo(target))
   }
@@ -218,6 +228,7 @@ export class SceneEngine {
   flyHome(duration = 0.6) {
     const goal = this.controls.position0.clone()
     const target = this.controls.target0.clone()
+    this.restoreAfterFlight = this.inspecting
     this.flyTo(goal, target, duration)
     this.controls.minDistance = this.homeMinDistance
   }
@@ -228,6 +239,60 @@ export class SceneEngine {
     const width = this.container.clientWidth
     const height = this.container.clientHeight
     return { x: (v.x + 1) / 2 * width, y: (1 - v.y) / 2 * height, visible: v.z < 1 && v.z > -1 }
+  }
+
+  /**
+   * The on-screen box (CSS pixels inside the stage) of a flat surface mesh (a PlaneGeometry of width x height):
+   * its four corners projected. `visible` is false when any corner is behind the camera or the box is off-stage.
+   * Pages align real HTML inputs to it while the player inspects that surface (Decision 129).
+   */
+  rectOf(mesh: THREE.Object3D, width: number, height: number) {
+    mesh.updateWorldMatrix(true, false)
+    let left = Infinity; let top = Infinity; let right = -Infinity; let bottom = -Infinity
+    let visible = this.visibleInScene(mesh)
+    for (const [sx, sy] of [[-1, -1], [1, -1], [1, 1], [-1, 1]] as const) {
+      const corner = new THREE.Vector3(sx * width / 2, sy * height / 2, 0).applyMatrix4(mesh.matrixWorld)
+      const at = this.project(corner)
+      if (!at.visible) visible = false
+      left = Math.min(left, at.x); right = Math.max(right, at.x)
+      top = Math.min(top, at.y); bottom = Math.max(bottom, at.y)
+    }
+    const W = this.container.clientWidth
+    const H = this.container.clientHeight
+    if (right < 0 || bottom < 0 || left > W || top > H) visible = false
+    return { left, top, width: right - left, height: bottom - top, visible }
+  }
+
+  /**
+   * Fly the camera square in front of a flat surface so it fills about `fill` of the view (the inspection view).
+   * Interruptible like any flight; reduced motion jumps there.
+   */
+  inspect(mesh: THREE.Object3D, width: number, height: number, fill = 0.82) {
+    mesh.updateWorldMatrix(true, false)
+    const centre = new THREE.Vector3().setFromMatrixPosition(mesh.matrixWorld)
+    const normal = new THREE.Vector3(0, 0, 1).transformDirection(mesh.matrixWorld).normalize()
+    const half = THREE.MathUtils.degToRad(this.camera.fov / 2)
+    const byHeight = (height / 2) / Math.tan(half) / fill
+    const byWidth = (width / 2) / (Math.tan(half) * Math.max(0.3, this.camera.aspect)) / fill
+    const distance = Math.max(byHeight, byWidth, 0.6)
+    // A head-on view may lie outside the orbit limits of the overview: open them while inspecting.
+    this.controls.minPolarAngle = 0.05
+    this.controls.maxPolarAngle = Math.PI * 0.75
+    this.controls.minAzimuthAngle = -Infinity
+    this.controls.maxAzimuthAngle = Infinity
+    this.inspecting = true
+    this.restoreAfterFlight = false
+    this.flyTo(centre.clone().addScaledVector(normal, distance), centre, 0.6)
+  }
+
+  private inspecting = false
+  private homeLimits: { minPolar: number, maxPolar: number, minAz: number, maxAz: number } | null = null
+  /** Back to the overview's orbit limits (after an inspection). */
+  restoreLimits() {
+    if (!this.inspecting || !this.homeLimits) return
+    this.inspecting = false
+    Object.assign(this.controls, { minPolarAngle: this.homeLimits.minPolar, maxPolarAngle: this.homeLimits.maxPolar,
+      minAzimuthAngle: this.homeLimits.minAz, maxAzimuthAngle: this.homeLimits.maxAz })
   }
 
   private spotBox = new THREE.Box3()

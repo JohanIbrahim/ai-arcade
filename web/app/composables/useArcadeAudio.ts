@@ -8,6 +8,10 @@
 // anything and never triggers a request. If the browser refuses to play, the game simply stays silent.
 export type Cue = 'click' | 'whoosh' | 'pop' | 'ding' | 'bell' | 'sizzle' | 'cheer' | 'groan' | 'gunshot' | 'fanfare'
   | 'tick' | 'buzz' | 'drumroll' | 'door' | 'step' | 'nope'
+  // Immersive upgrade (Decisions 125-129): strikes, the escape, the judge's stars, urgency, a quiet "aha".
+  | 'strike' | 'thunder' | 'star' | 'urgent' | 'aha' | 'lock'
+
+export type Ambience = 'mansion' | 'kitchen' | 'studio'
 
 let context: AudioContext | null = null
 let master: GainNode | null = null
@@ -104,7 +108,28 @@ const CUES: Record<Cue, (ctx: AudioContext, out: AudioNode, t: number) => void> 
     notes.forEach((f, i) => tone(c, o, f, t + i * 0.14, i === notes.length - 1 ? 0.8 : 0.16, 'sawtooth', 0.09))
     notes.forEach((f, i) => tone(c, o, f / 2, t + i * 0.14, 0.2, 'triangle', 0.08))
   },
+  // A heavy low stamp for a strike.
+  strike: (c, o, t) => { tone(c, o, 110, t, 0.5, 'sawtooth', 0.22, 70); hiss(c, o, t, 0.25, 'lowpass', 500, 0.3, 0.003) },
+  // Rolling thunder for the escape.
+  thunder: (c, o, t) => { hiss(c, o, t, 2.6, 'lowpass', 220, 0.6, 0.05, 0.7); hiss(c, o, t + 0.3, 1.8, 'lowpass', 140, 0.4, 0.3, 0.7) },
+  // One star lighting up on the judge's board (pitch set by the caller via playStar).
+  star: (c, o, t) => tone(c, o, 880, t, 0.22, 'triangle', 0.18, 1320),
+  // A tense two-note pulse for the last seconds of a timer.
+  urgent: (c, o, t) => { tone(c, o, 740, t, 0.09, 'square', 0.07); tone(c, o, 988, t + 0.12, 0.09, 'square', 0.07) },
+  // A soft rising "aha" for a proven contradiction.
+  aha: (c, o, t) => { tone(c, o, 523, t, 0.25, 'sine', 0.2); tone(c, o, 784, t + 0.12, 0.35, 'sine', 0.2); tone(c, o, 1047, t + 0.26, 0.5, 'sine', 0.15) },
+  // A clunk when a wager or basket locks.
+  lock: (c, o, t) => { tone(c, o, 220, t, 0.12, 'square', 0.12, 160); hiss(c, o, t, 0.1, 'bandpass', 1200, 0.15, 0.002) },
 }
+
+// Quiet looping beds (one at a time): wind and a far clock in the manor, a hood fan in the kitchen, a room hum in
+// the studio. Made of filtered noise and slow tones, at a low level under the saved volume.
+const BEDS: Record<Ambience, { filter: BiquadFilterType, freq: number, level: number, tone?: number }> = {
+  mansion: { filter: 'bandpass', freq: 380, level: 0.05, tone: 55 },
+  kitchen: { filter: 'lowpass', freq: 700, level: 0.035 },
+  studio: { filter: 'lowpass', freq: 300, level: 0.025, tone: 110 },
+}
+let bed: { stop: () => void, name: Ambience } | null = null
 
 export function useArcadeAudio() {
   const { prefs } = useGraphics()
@@ -141,11 +166,65 @@ export function useArcadeAudio() {
     } catch { /* blocked or unsupported: stay silent */ }
   }
 
+  /** A star of the judge's board: rising pitch per star. */
+  function playStar(index: number) {
+    if (!import.meta.client || !prefs.value.sound || !unlocked || !context || !master) return
+    try {
+      master.gain.value = Math.max(0, Math.min(1, prefs.value.volume))
+      const t = context.currentTime + 0.01
+      tone(context, master, 520 * Math.pow(2, index / 12 * 2), t, 0.25, 'triangle', 0.18)
+    } catch { /* stay silent */ }
+  }
+
+  /** Start (or keep) a quiet ambience bed; it follows mute and volume and stops with the page. */
+  let wanted: Ambience | null = null
+  function ambience(name: Ambience | null) {
+    wanted = name
+    if (!import.meta.client) return
+    if (bed && bed.name !== name) { bed.stop(); bed = null }
+    if (!name || bed || !prefs.value.sound || !unlocked || !context || !master) return
+    try {
+      const spec = BEDS[name]
+      const src = context.createBufferSource()
+      src.buffer = noise(context)
+      src.loop = true
+      const f = context.createBiquadFilter()
+      f.type = spec.filter
+      f.frequency.value = spec.freq
+      const gain = context.createGain()
+      gain.gain.value = 0.0001
+      gain.gain.exponentialRampToValueAtTime(spec.level, context.currentTime + 2)
+      src.connect(f).connect(gain).connect(master)
+      src.start()
+      let osc: OscillatorNode | null = null
+      if (spec.tone) {
+        osc = context.createOscillator()
+        osc.frequency.value = spec.tone
+        const og = context.createGain()
+        og.gain.value = spec.level * 0.25
+        osc.connect(og).connect(master)
+        osc.start()
+      }
+      master.gain.value = Math.max(0, Math.min(1, prefs.value.volume))
+      bed = { name, stop: () => { try { src.stop(); osc?.stop() } catch { /* stopped */ } } }
+    } catch { bed = null }
+  }
+
   function stopAll() {
     for (const node of live) { try { node.stop() } catch { /* already stopped */ } }
     live.clear()
+    bed?.stop()
+    bed = null
   }
 
-  watch(() => prefs.value.sound, (on) => { if (!on) stopAll() })
-  return { play, stopAll, supported: import.meta.client && !!(globalThis as any).AudioContext }
+  // The bed starts after the first gesture (the browser's rule), then follows the saved mute and volume.
+  if (import.meta.client) {
+    const retry = () => { if (wanted && !bed) ambience(wanted) }
+    onMounted(() => { window.addEventListener('pointerdown', retry); window.addEventListener('keydown', retry) })
+    onBeforeUnmount(() => { window.removeEventListener('pointerdown', retry); window.removeEventListener('keydown', retry)
+      if (wanted) { bed?.stop(); bed = null } })
+  }
+  watch(() => prefs.value.sound, (on) => { if (!on) stopAll(); else if (wanted) ambience(wanted) })
+  watch(() => prefs.value.volume, (v) => { if (master) master.gain.value = Math.max(0, Math.min(1, v)) })
+  return { play, playStar, ambience, stopAll, supported: import.meta.client && !!(globalThis as any).AudioContext }
 }

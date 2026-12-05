@@ -28,7 +28,7 @@ import type { Direction } from '~/scene/walker'
 const props = defineProps<{ game: 'mystery' | 'kitchen' | 'quiz', state: any, focus?: any, quality: Quality,
   reducedMotion: boolean, label: string, hint?: string, walk?: boolean }>()
 const emit = defineEmits<{ pick: [pick: PickData], hover: [pick: PickData | null], ready: [], failed: [reason: string],
-  walk: [] }>()
+  walk: [], pages: [pages: Record<string, number>] }>()
 
 const INIT_TIMEOUT_MS = 10000
 const LOADERS: Record<string, () => Promise<{ default: SceneModule }>> = {
@@ -102,12 +102,13 @@ async function start() {
       onPick: pick => emit('pick', pick), onHover: pick => emit('hover', pick), onFailure: fail, onRender,
     })
     instance = scene.create(engine, props.state, props.focus)
+    paint()
     engine.trimShadowCasters()
     const walker = instance.walker
     if (walker) {
       walker.onStep = () => play('step')
       walker.onNear = (pick) => { near.value = pick; emit('hover', pick) }
-      walker.onStart = () => { saved = null; emit('walk') } // the follow camera takes over: nothing to fly back to
+      walker.onStart = () => { saved = null; engine?.restoreLimits(); emit('walk') } // the follow camera takes over
       walker.setEnabled(props.walk !== false)
       near.value = walker.near
       canWalk.value = true
@@ -168,6 +169,8 @@ function onKeyUp(event: KeyboardEvent) {
   if (direction) instance?.walker?.release(direction) // always, even if the key went up inside a field
 }
 function stopWalking() { instance?.walker?.releaseAll() }
+// Typing suspends walking: a key held when focus moves into a field is released at once (Decision 129).
+function onFocusIn(event: FocusEvent) { if (typing(event.target)) stopWalking() }
 function onVisibility() { if (document.hidden) stopWalking() }
 watch(() => props.walk, (on) => instance?.walker?.setEnabled(on !== false))
 
@@ -176,6 +179,7 @@ onMounted(() => {
   window.addEventListener('keydown', onKeyDown)
   window.addEventListener('keyup', onKeyUp)
   window.addEventListener('blur', stopWalking)
+  window.addEventListener('focusin', onFocusIn)
   document.addEventListener('visibilitychange', onVisibility)
 })
 onBeforeUnmount(() => {
@@ -183,14 +187,28 @@ onBeforeUnmount(() => {
   window.removeEventListener('keydown', onKeyDown)
   window.removeEventListener('keyup', onKeyUp)
   window.removeEventListener('blur', stopWalking)
+  window.removeEventListener('focusin', onFocusIn)
   document.removeEventListener('visibilitychange', onVisibility)
   clearTimeout(noticeTimer)
   teardown()
 })
 
+// The page's text for each in-world surface (focus.surfaces[id]); a surface redraws only when its text changes.
+const lastPages: Record<string, number> = {}
+function paint() {
+  if (!engine) return
+  let changed = false
+  for (const [id, surface] of engine.surfaces) {
+    const pages = surface.set(props.focus?.surfaces?.[id] ?? null)
+    if (lastPages[id] !== pages) { lastPages[id] = pages; changed = true }
+  }
+  if (changed) emit('pages', { ...lastPages })
+}
+
 watch(() => [props.state, props.focus], () => {
   if (instance && engine && !engine.isDisposed) {
     instance.update(props.state, props.focus)
+    paint()
     instance.walker?.forgetBoxes() // things may have appeared, moved or been locked
     engine.requestRender()
   }
@@ -224,8 +242,29 @@ function pickSpot(spot: ScreenSpot) {
   if (!spot.pick.disabled) emit('pick', spot.pick)
 }
 
+/**
+ * Where a surface is on screen right now, as a CSS box inside the stage (for HTML controls aligned to it while the
+ * player inspects it). `shown` is false when it is off-screen, behind the camera or too small to use.
+ */
+function surfaceAt(id: string, minWidth = 220) {
+  void frameTick.value // re-evaluate after every drawn frame
+  const surface = engine?.surfaces.get(id)
+  if (!engine || !surface) return { shown: false, style: {} as Record<string, string> }
+  const rect = engine.rectOf(surface.mesh, surface.width, surface.height)
+  return { shown: rect.visible && rect.width >= minWidth, rect,
+    style: { left: `${rect.left}px`, top: `${rect.top}px`, width: `${rect.width}px`, height: `${rect.height}px` } }
+}
+
 defineExpose({
   resetCamera: () => { saved = null; engine?.resetCamera() },
+  /** The inspection view: the camera squares up to a surface; "back" (flyBack) returns to the view before it. */
+  inspect: (id: string, fill = 0.82) => {
+    const surface = engine?.surfaces.get(id)
+    if (!engine || !surface) return
+    if (!saved) saved = { position: engine.camera.position.clone(), target: engine.controls.target.clone() }
+    engine.inspect(surface.mesh, surface.width, surface.height, fill)
+  },
+  surfaceAt,
   /**
    * Fly close to a picked thing: `distance` in front of it (from the camera's side, or straight from the front),
    * `height` above the look-at point, which sits `drop` below the thing's top.
@@ -264,7 +303,7 @@ defineExpose({
               @click="pickSpot(spot)" />
     </div>
     <div v-if="status === 'ready'" class="scene-overlay-layer">
-      <slot name="overlay" :at="at" :tick="frameTick" />
+      <slot name="overlay" :at="at" :surface-at="surfaceAt" :tick="frameTick" />
     </div>
     <div v-if="status === 'loading'" class="scene-overlay"><span class="dots">Building the scene</span></div>
     <div v-else-if="hint" class="scene-hint" role="status"><span>{{ hint }}</span></div>

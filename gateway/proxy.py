@@ -16,13 +16,18 @@ TIMEOUT_SECONDS = 60
 HEALTH_TIMEOUT_SECONDS = 2
 ALLOWED_PATHS = {
     "mystery": ["POST games", "GET games/{id}", "POST games/{id}/ask", "POST games/{id}/ask/stream",
-                "POST games/{id}/search", "POST games/{id}/files", "POST games/{id}/accuse",
-                "POST games/{id}/confirm"],
-    "kitchen": ["POST orders", "GET orders/{id}"],
+                "POST games/{id}/search", "POST games/{id}/files", "POST games/{id}/present",
+                "POST games/{id}/accuse", "POST games/{id}/confirm"],
+    "kitchen": ["POST orders", "GET orders/{id}", "POST rounds", "GET rounds/{id}", "POST rounds/{id}/ready",
+                "POST rounds/{id}/basket", "POST rounds/{id}/submit"],
     "quiz": ["POST games", "GET games/{id}", "POST games/{id}/next", "POST games/{id}/answer",
-             "POST games/{id}/finish"],
+             "POST games/{id}/wager", "POST games/{id}/finish"],
 }
-NEW_GAME_PATHS = {"games", "orders"}
+NEW_GAME_PATHS = {"games", "orders", "rounds"}
+# Plain-code actions that never call a model (Decision 126/127): they still count against the per-minute action
+# limit, but not against the daily model-action cap, so saving a basket or locking a wager cannot drain it.
+NO_MODEL_PATHS = {"kitchen": {"rounds", "rounds/{id}/ready", "rounds/{id}/basket"},
+                  "quiz": {"games/{id}/wager"}}
 ID_SEGMENT = re.compile(r"[A-Za-z0-9_-]{1,64}")
 SAFE_SEGMENT = re.compile(r"[a-z]{1,20}")
 FORWARD_RESPONSE_HEADERS = {"retry-after", "x-request-id"}
@@ -62,6 +67,13 @@ def allowed(game, path, method="GET"):
 
 def is_new_game(path, method):
     return method.upper() == "POST" and path.strip("/") in NEW_GAME_PATHS
+
+
+def uses_model(game, path):
+    """False for the plain-code POSTs in NO_MODEL_PATHS (ids replaced by {id} before matching)."""
+    parts = segments(path) or []
+    shape = "/".join("{id}" if index == 1 else part for index, part in enumerate(parts))
+    return shape not in NO_MODEL_PATHS.get(game, set())
 
 
 def internal_headers(player, request_id=None, run_number=None):

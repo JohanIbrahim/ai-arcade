@@ -113,6 +113,18 @@ class Games:
                       for r in case.PUBLIC["rooms"]],
             "weapons": [{"id": w["id"], "name": w["name"]} for w in case.PUBLIC["weapons"]],
             "clues": case.clue_texts(values.get("clues", [])),
+            # Found clues with their ids (for Present Evidence) and the public recorded statements.
+            "found_clues": [{"id": clue_id, "text": case.CLUES[clue_id]} for clue_id in values.get("clues", [])
+                            if clue_id in case.CLUES],
+            "statements": [{"id": s["id"], "suspect": s["suspect"], "text": s["text"],
+                            "disproved": s["id"] in values.get("proven", [])} for s in case.EVIDENCE["statements"]],
+            "admissions": [dict(item) for item in values.get("admissions", [])],
+            "presented": list(values.get("presented", [])),
+            "accused": list(values.get("accused", [])),
+            "strikes": values.get("strikes", 0),
+            "max_strikes": case.MAX_STRIKES,
+            "ended_by": values.get("ended_by"),
+            "last_event": values.get("last_event"),
             "history": [{"who": line["who"], "text": line["text"]} for line in values.get("history", [])],
             "questions_used": used,
             "questions_left": max(0, case.MAX_QUESTIONS - used),
@@ -148,9 +160,19 @@ class Games:
                 raise problem(400, "Pick one of the rooms.", "bad_room")
         elif action == "files":
             turn["query"] = clean_text(turn.get("query"))
+        elif action == "present":
+            if turn.get("statement") not in case.STATEMENTS:
+                raise problem(400, "Pick one of the recorded statements.", "bad_statement")
+            values, _ = self.snapshot(meta["game_id"])
+            if turn.get("clue") not in case.CLUES or turn["clue"] not in values.get("clues", []):
+                raise problem(400, "Pick a clue you have found.", "bad_clue")
         elif action == "accuse":
             if turn.get("suspect") not in case.SUSPECTS or turn.get("weapon") not in case.WEAPONS:
                 raise problem(400, "Pick a suspect and a weapon.", "bad_accusation")
+            values, _ = self.snapshot(meta["game_id"])
+            if f"{turn['suspect']}:{turn['weapon']}" in values.get("accused", []):
+                raise problem(409, "You already made that accusation and it was wrong. Pin something else.",
+                              "already_accused")
         return turn
 
     def graph_input(self, turn):

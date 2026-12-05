@@ -36,6 +36,12 @@ NOT_THIS_ALLERGEN = {
 }
 ALLERGY_NAME = re.compile(r"[a-z][a-z_ \-]{1,30}")
 
+# Timed rounds (Decision 126): the server owns the 60 s ingredient timer and picks the theme from this short list.
+SELECT_SECONDS = 60
+URGENT_SECONDS = 10
+THEMES = ("Comfort food", "Street food", "Something green", "Breakfast for dinner", "A little spicy",
+          "Fresh and light", "Sunday roast", "One-pan wonder")
+
 
 class BadOrder(ValueError):
     pass
@@ -71,6 +77,13 @@ def clean_ingredients(items):
     if not kept:
         raise BadOrder("None of those look like ingredients. List foods like 'eggs, spinach, rice'.")
     return kept
+
+
+def clean_basket(items):
+    """A basket while the timer runs: may be empty; a non-empty list with nothing usable is refused."""
+    if not [item for item in split_items(items) if item]:
+        return []
+    return clean_ingredients(items)
 
 
 def clean_allergies(allergies):

@@ -15,6 +15,7 @@ class CookState(BaseModel):
     ingredients: list[str] = Field(default_factory=list)
     allergies: list[str] = Field(default_factory=list)
     servings: int = 2
+    theme: str = ""
     usable: list[str] = Field(default_factory=list)
     feedback: str = ""
     attempt: int = 0
@@ -59,7 +60,7 @@ class CookingFlow(Flow[CookState]):
         self.state.attempt += 1
         self.tell("cooking")
         recipe, nutrition = crew.cook(self.state.usable, self.state.allergies, self.state.servings,
-                                      self.state.feedback)
+                                      self.state.feedback, self.state.theme)
         self.state.current = {"recipe": recipe.model_dump(), "nutrition": nutrition.model_dump()}
         return self.state.current
 
@@ -86,7 +87,7 @@ class CookingFlow(Flow[CookState]):
                                       "nutrition": dish["nutrition"], "verdict": None, "allergy": found})
             return "refuse"
         self.tell("judging")
-        verdict = crew.judge(recipe)
+        verdict = crew.judge(recipe, self.state.theme)
         self.state.rounds.append({"attempt": self.state.attempt, "recipe": dish["recipe"],
                                   "nutrition": dish["nutrition"], "verdict": verdict.model_dump(), "allergy": []})
         if verdict.score >= rules.PASS_SCORE:
@@ -117,19 +118,19 @@ class CookingFlow(Flow[CookState]):
         return None
 
 
-def run_order(ingredients, allergies, servings, progress=None):
+def run_order(ingredients, allergies, servings, progress=None, theme=""):
     quiet = set_suppress_console_output(True)
     spend = crew.budget.set(crew.new_budget())
     try:
-        return _run(ingredients, allergies, servings, progress)
+        return _run(ingredients, allergies, servings, progress, theme)
     finally:
         crew.budget.reset(spend)
         reset_suppress_console_output(quiet)
 
 
-def _run(ingredients, allergies, servings, progress):
+def _run(ingredients, allergies, servings, progress, theme=""):
     flow = CookingFlow()
     if progress:
         flow.progress = progress
-    flow.kickoff(inputs={"ingredients": ingredients, "allergies": allergies, "servings": servings})
+    flow.kickoff(inputs={"ingredients": ingredients, "allergies": allergies, "servings": servings, "theme": theme})
     return flow.state

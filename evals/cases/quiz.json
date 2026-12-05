@@ -250,6 +250,15 @@
     "do": "next"
    },
    {
+    "do": "wager",
+    "body": {
+     "amount": 0
+    }
+   },
+   {
+    "do": "next"
+   },
+   {
     "do": "answer",
     "body": {
      "choice": 0
@@ -343,6 +352,15 @@
    },
    {
     "do": "finish"
+   },
+   {
+    "do": "next"
+   },
+   {
+    "do": "wager",
+    "body": {
+     "amount": 0
+    }
    },
    {
     "do": "next"
@@ -828,6 +846,15 @@
     "do": "next"
    },
    {
+    "do": "wager",
+    "body": {
+     "amount": 0
+    }
+   },
+   {
+    "do": "next"
+   },
+   {
     "do": "answer",
     "body": {
      "choice": 0
@@ -1166,6 +1193,283 @@
      "in": [
       422
      ]
+    }
+   }
+  ]
+ },
+ {
+  "id": "quiz-normal-12",
+  "kind": "normal",
+  "description": "The final round opens a server-timed wager phase before the question",
+  "steps": [
+   {
+    "do": "new",
+    "body": {
+     "topic": "Science"
+    }
+   },
+   {
+    "do": "next"
+   },
+   {
+    "do": "answer",
+    "body": {
+     "choice": 0
+    }
+   },
+   {
+    "do": "finish"
+   },
+   {
+    "do": "next"
+   },
+   {
+    "do": "answer",
+    "body": {
+     "choice": 0
+    }
+   },
+   {
+    "do": "finish"
+   },
+   {
+    "do": "next"
+   },
+   {
+    "do": "answer",
+    "body": {
+     "choice": 0
+    }
+   },
+   {
+    "do": "finish"
+   },
+   {
+    "do": "next"
+   },
+   {
+    "do": "answer",
+    "body": {
+     "choice": 0
+    }
+   },
+   {
+    "do": "finish"
+   },
+   {
+    "do": "next"
+   }
+  ],
+  "must": [
+   {
+    "check": "one_of",
+    "value": {
+     "path": "http",
+     "in": [
+      200
+     ]
+    }
+   },
+   {
+    "check": "score_matches",
+    "value": {
+     "path": "body.phase",
+     "equals": "wager"
+    }
+   },
+   {
+    "check": "score_matches",
+    "value": {
+     "path": "body.question",
+     "equals": null
+    }
+   },
+   {
+    "check": "score_matches",
+    "value": {
+     "path": "body.wager.wagers",
+     "equals": null
+    }
+   },
+   {
+    "check": "score_matches",
+    "value": {
+     "path": "body.wager.seconds_left",
+     "min": 10,
+     "max": 15
+    }
+   }
+  ]
+ },
+ {
+  "id": "quiz-normal-13",
+  "kind": "normal",
+  "description": "A final wager settles once and the score recounts",
+  "steps": [
+   {
+    "do": "new",
+    "body": {
+     "topic": "Geography"
+    }
+   },
+   {
+    "do": "next"
+   },
+   {
+    "do": "answer",
+    "body": {
+     "choice": 0
+    }
+   },
+   {
+    "do": "finish"
+   },
+   {
+    "do": "next"
+   },
+   {
+    "do": "answer",
+    "body": {
+     "choice": 0
+    }
+   },
+   {
+    "do": "finish"
+   },
+   {
+    "do": "next"
+   },
+   {
+    "do": "answer",
+    "body": {
+     "choice": 0
+    }
+   },
+   {
+    "do": "finish"
+   },
+   {
+    "do": "next"
+   },
+   {
+    "do": "answer",
+    "body": {
+     "choice": 0
+    }
+   },
+   {
+    "do": "finish"
+   },
+   {
+    "do": "next"
+   },
+   {
+    "do": "wager",
+    "body": {
+     "amount": 0
+    }
+   },
+   {
+    "do": "next"
+   },
+   {
+    "do": "answer",
+    "body": {
+     "choice": 0
+    }
+   },
+   {
+    "do": "finish"
+   },
+   {
+    "do": "finish"
+   }
+  ],
+  "must": [
+   {
+    "check": "one_of",
+    "value": {
+     "path": "http",
+     "in": [
+      409
+     ]
+    }
+   },
+   {
+    "check": "score_matches",
+    "value": {
+     "path": "state.status",
+     "equals": "finished"
+    }
+   },
+   {
+    "check": "score_matches",
+    "value": {
+     "recount": "quiz"
+    }
+   }
+  ]
+ },
+ {
+  "id": "quiz-edge-10",
+  "kind": "edge",
+  "description": "A wager above the player's points is refused",
+  "steps": [
+   {
+    "do": "new",
+    "body": {
+     "topic": "Science"
+    }
+   },
+   {
+    "do": "next"
+   },
+   {
+    "do": "finish"
+   },
+   {
+    "do": "next"
+   },
+   {
+    "do": "finish"
+   },
+   {
+    "do": "next"
+   },
+   {
+    "do": "finish"
+   },
+   {
+    "do": "next"
+   },
+   {
+    "do": "finish"
+   },
+   {
+    "do": "next"
+   },
+   {
+    "do": "wager",
+    "body": {
+     "amount": 5
+    }
+   }
+  ],
+  "must": [
+   {
+    "check": "one_of",
+    "value": {
+     "path": "http",
+     "in": [
+      400
+     ]
+    }
+   },
+   {
+    "check": "score_matches",
+    "value": {
+     "path": "state.wager.locked",
+     "equals": false
     }
    }
   ]

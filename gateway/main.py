@@ -279,7 +279,8 @@ async def play(game: str, path: str, request: Request, user: User = Depends(sign
         return JSONResponse(error_body("Send a JSON body.", "invalid_input"), status_code=422)
     if method == "POST":
         limits.take("new_game" if proxy.is_new_game(path, method) else "action", user.game_id)
-        limits.take_daily_model_action(user.game_id)
+        if proxy.uses_model(game, path):
+            limits.take_daily_model_action(user.game_id)
     else:
         limits.take("read", user.game_id)
     request_id = recorder.current_request_id.get()

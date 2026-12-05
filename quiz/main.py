@@ -38,6 +38,10 @@ class AnswerBody(BaseModel):
     choice: int = Field(ge=0, le=3)
 
 
+class WagerBody(BaseModel):
+    amount: int = Field(strict=True, ge=0, le=100000)
+
+
 def move_clock(offset):
     """Practice-model only (POST /internal/fake): shift the game clock so the eval harness can test late answers."""
     engine.clock = (lambda: time.time() + offset) if offset else time.time
@@ -69,6 +73,11 @@ def next_round(game_id: str, player: str = Depends(from_gateway)):
 @app.post("/games/{game_id}/answer")
 def answer(game_id: str, body: AnswerBody, player: str = Depends(from_gateway)):
     return get_store().act(game_id, player, "answer", player, body.choice)
+
+
+@app.post("/games/{game_id}/wager")
+def wager(game_id: str, body: WagerBody, player: str = Depends(from_gateway)):
+    return get_store().act(game_id, player, "wager", player, body.amount)
 
 
 @app.post("/games/{game_id}/finish")

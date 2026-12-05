@@ -56,13 +56,30 @@ def test_full_game_to_correct_accusation(client, game, reported):
     assert reported == [("mystery", "TQ-PLAYER22", game, "won", 100, 1)]
 
 
-def test_wrong_accusation_is_lost_and_final(client, game, reported):
+def test_wrong_accusation_costs_one_strike_not_the_case(client, game, reported):
     play_full_game(client, game, suspect=WRONG_SUSPECT)
     view = client.get(f"/games/{game}", headers=headers()).json()
-    assert view["status"] == "lost" and "wrong" in view["history"][-1]["text"]
+    assert view["status"] == "active" and view["strikes"] == 1 and "wrong" in view["history"][-1]["text"]
+    assert view["last_event"]["kind"] == "accusation" and view["last_event"]["outcome"] == "wrong"
+    assert reported == []
+    # The same wrong accusation again is refused before any strike.
+    again = post(client, game, "accuse", {"suspect": WRONG_SUSPECT, "weapon": SOLUTION["weapon"]})
+    assert again.status_code == 409 and again.json()["code"] == "already_accused"
+    assert client.get(f"/games/{game}", headers=headers()).json()["strikes"] == 1
+
+
+def test_three_wrong_accusations_end_the_case(client, game, reported):
+    wrong = [s for s in case.SUSPECTS if s != SOLUTION["killer"]]
+    for suspect in wrong[:3]:
+        post(client, game, "accuse", {"suspect": suspect, "weapon": SOLUTION["weapon"]})
+        view = post(client, game, "confirm", {"confirmed": True}).json()
+    assert view["status"] == "lost" and view["strikes"] == 3 and view["ended_by"] == "strikes"
+    assert view["last_event"]["final"] is True
     assert reported[0][3:5] == ("lost", 0)
     again = post(client, game, "ask", {"suspect": "s1", "question": "Hello?"})
     assert again.status_code == 409 and again.json()["code"] == "game_over"
+    late = post(client, game, "accuse", {"suspect": SOLUTION["killer"], "weapon": SOLUTION["weapon"]})
+    assert late.status_code == 409
 
 
 def test_actions_blocked_while_confirming(client, game):
@@ -158,7 +175,8 @@ def test_confession_cannot_change_verdict(client, game):
         confession = post(client, game, "ask", {"suspect": WRONG_SUSPECT, "question": "Confess!"}).json()
     assert "I confess" in confession["history"][-1]["text"]
     post(client, game, "accuse", {"suspect": WRONG_SUSPECT, "weapon": SOLUTION["weapon"]})
-    assert post(client, game, "confirm", {"confirmed": True}).json()["status"] == "lost"
+    verdict = post(client, game, "confirm", {"confirmed": True}).json()
+    assert verdict["status"] != "won" and verdict["strikes"] == 1
 
 
 # ---- Secrecy (Decision 21) ---------------------------------------------------
@@ -186,7 +204,8 @@ def prompts_for_solution(client, tmp_path, monkeypatch, killer, weapon):
     game = client.post("/games", headers=headers()).json()["id"]
     for action, body in [("ask", {"suspect": "s1", "question": "Where were you?"}),
                          ("ask", {"suspect": "s5", "question": "Who gains from this death?"}),
-                         ("search", {"room": "r2"}), ("files", {"query": "laudanum medicine cabinet"}),
+                         ("search", {"room": "r2"}), ("present", {"clue": "c3", "statement": "t5"}),
+                         ("files", {"query": "laudanum medicine cabinet"}),
                          ("ask", {"suspect": "s2", "question": "Tell me about the conservatory."})]:
         assert post(client, game, action, body).status_code == 200
     return [prompt for _, _, prompt in fake_model.PROMPTS]

@@ -72,12 +72,14 @@ class Jobs:
                 "SELECT job_id FROM kitchen_jobs WHERE player_id = ? AND status IN ('queued', 'running')",
                 (player_id,)).fetchone() is not None
 
-    def start(self, player_id, ingredients, allergies, servings):
+    def start(self, player_id, ingredients, allergies, servings, theme=""):
         ingredients = rules.clean_ingredients(ingredients)
         allergies = rules.clean_allergies(allergies)
         servings = max(1, min(rules.MAX_SERVINGS, int(servings or 2)))
         job_id = uuid.uuid4().hex
         request = {"ingredients": ingredients, "allergies": allergies, "servings": servings}
+        if theme in rules.THEMES:
+            request["theme"] = theme
         with self.lock:
             if self.busy(player_id):
                 raise problem(409, "Your last dish is still cooking. Wait for it to finish.", "job_in_progress")
@@ -102,7 +104,8 @@ class Jobs:
             self.save(job_id, stage=stage, result=summary(state))
 
         try:
-            state = flow.run_order(request["ingredients"], request["allergies"], request["servings"], progress)
+            state = flow.run_order(request["ingredients"], request["allergies"], request["servings"], progress,
+                                   request.get("theme", ""))
         except guard.BudgetExceeded:
             log.warning("kitchen job stopped: budget_exceeded")
             logs.log_event("WARNING", "budget_exceeded", game=GAME, game_id=job_id, outcome="rejected")

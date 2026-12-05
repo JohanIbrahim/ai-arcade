@@ -10,6 +10,7 @@
 import * as THREE from 'three'
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js'
 import type { SceneEngine } from './engine'
+import { addSurface } from './surface'
 import type { SceneModule } from './types'
 import { environment, surfaces, worldUV } from './textures'
 
@@ -17,7 +18,13 @@ export interface QuizFocus { hover?: string, canAnswer: boolean, pendingChoice?:
   /** After a NEW reveal (keyed): the audience cheers or groans. */
   audience?: { key: string, mood: 'cheer' | 'groan' } | null
   /** At the NEW final standings (keyed): spotlights and confetti on the winners. */
-  celebrate?: { key: string, winners: string[] } | null }
+  celebrate?: { key: string, winners: string[] } | null
+  /** The 2 s suspense beat after a NEW reveal: pads and picks stay neutral until it ends (presentation only). */
+  suspense?: boolean
+  /** A NEW question (keyed): the AI contestants think for their profile's time, then buzz in. */
+  thinking?: { key: string, ms: Record<string, number> } | null
+  /** Text for the in-world surfaces (screen, podium screens, scoreboard), drawn by GameScene (Decision 129). */
+  surfaces?: Record<string, unknown> }
 
 const LETTERS = 'ABCD'
 const NAMES: Record<string, string> = { player: 'You', rookie: 'Rookie', professor: 'Professor', joker: 'Joker' }
@@ -162,17 +169,22 @@ function build(engine: SceneEngine, state: any, focus: QuizFocus) {
   for (let k = 0; k < 5; k += 1) shell.add(ball(0.13, GOLD, -hostX, 0.6 + k * 0.65, -2.15, 10))
 
   // The centred question panel.
-  let screenTexture = t(textTexture(['Quiz Showdown'], 1024, 384))
-  const screenMat = mat(0xffffff, { map: screenTexture, emissive: 0xffffff, emissiveMap: screenTexture, emissiveIntensity: 0.6 })
-  const screen = mesh(new THREE.PlaneGeometry(7.8, 2.9), screenMat, 0, 3.35, -4.93)
-  screen.castShadow = false
-  root.add(screen)
+  // The question screen is an in-world text surface: the question and options, the wager, the reveal, the scores.
+  const screen = addSurface(engine, 'screen', { width: 7.8, height: 2.9, tone: 'screen', scale: 1 / 13 })
+  screen.mesh.position.set(0, 3.35, -4.93)
+  root.add(screen.mesh)
+  engine.makePickable(screen.mesh, { kind: 'screen', id: 'screen', label: 'The main screen' })
+  // The scoreboard on the right of the back wall: the standings all game long.
+  shell.add(mesh(new RoundedBoxGeometry(3.3, 1.95, 0.12, 2, 0.06), solid(GOLD, { metalness: 0.6, roughness: 0.3 }), 6.3, 4.1, -5.08))
+  const scoreboard = addSurface(engine, 'scoreboard', { width: 3.1, height: 1.75, tone: 'board', scale: 1 / 12 })
+  scoreboard.mesh.position.set(6.3, 4.1, -5.0)
+  root.add(scoreboard.mesh)
   engine.mergeStatic(shell)
 
   // ---- podiums in a balanced arc, from the public scoreboard order ----
   const names: string[] = Object.keys(state?.scores ?? { player: 0, rookie: 0, professor: 0, joker: 0 })
   interface PodiumBits { name: string, group: THREE.Group, figure: THREE.Group, head: THREE.Group, armL: THREE.Group, armR: THREE.Group,
-    plateMat: THREE.MeshStandardMaterial, plateLabel: { text: string }, choice: THREE.Mesh, choiceMat: THREE.MeshStandardMaterial, text: string }
+    choice: THREE.Mesh, choiceMat: THREE.MeshStandardMaterial, text: string }
   const podiums = new Map<string, PodiumBits>()
   names.forEach((name, index) => {
     const offset = index - (names.length - 1) / 2
@@ -184,9 +196,9 @@ function build(engine: SceneEngine, state: any, focus: QuizFocus) {
       mesh(new RoundedBoxGeometry(1.62, 0.1, 1.1, 2, 0.04), solid(GOLD, { metalness: 0.5, roughness: 0.35 }), 0, 1.13, 0),
       mesh(new THREE.BoxGeometry(1.52, 0.06, 1.02), glowMat, 0, 0.08, 0))
     if (name === 'player') group.add(mesh(new THREE.TorusGeometry(1.05, 0.05, 6, 40), glowMat, 0, 0.03, 0).rotateX(Math.PI / 2))
-    const plateMat = mat(0xffffff)
-    const plate = mesh(new THREE.PlaneGeometry(1.4, 0.7), plateMat, 0, 0.58, 0.51)
-    plate.castShadow = false
+    // The podium's screen: name, points, thinking / buzzed / the bet / the result (the page's text).
+    const plate = addSurface(engine, `podium:${name}`, { width: 1.4, height: 0.7, tone: 'board', scale: 1 / 6 }).mesh
+    plate.position.set(0, 0.58, 0.51)
     group.add(plate)
     // A rounded contestant behind the podium: same kind of figure for everyone, coloured per contestant.
     const figure = new THREE.Group()
@@ -221,7 +233,7 @@ function build(engine: SceneEngine, state: any, focus: QuizFocus) {
     root.add(group)
     engine.mergeStatic(group, [plate, figure, choice])
     engine.makePickable(group, { kind: 'contestant', id: name, label: `${NAMES[name] ?? name}${name === 'player' ? ' (your podium)' : ''}` })
-    podiums.set(name, { name, group, figure, head, armL: arms[0]!, armR: arms[1]!, plateMat, plateLabel: { text: '' }, choice, choiceMat, text: '' })
+    podiums.set(name, { name, group, figure, head, armL: arms[0]!, armR: arms[1]!, choice, choiceMat, text: '' })
   })
 
   // ---- the answer desk: four equal pads, 2x2, in the original option order ----
@@ -299,19 +311,6 @@ function build(engine: SceneEngine, state: any, focus: QuizFocus) {
     material.map = t(textTexture(lines, w, h, bg, fg, wrap))
     material.needsUpdate = true
     old?.dispose()
-  }
-
-  let screenText = ''
-  function setScreen(lines: string[]) {
-    const text = lines.join('\n')
-    if (text === screenText) return
-    screenText = text
-    const old = screenTexture
-    screenTexture = t(textTexture(lines, 1024, 384, '#0d1a44', '#fff6dc', true))
-    screenMat.map = screenTexture
-    screenMat.emissiveMap = screenTexture
-    screenMat.needsUpdate = true
-    old.dispose()
   }
 
   // Reactions after a reveal: right answers hop with arms up, wrong ones slump. Keyed by round, so a re-render of
@@ -400,14 +399,9 @@ function build(engine: SceneEngine, state: any, focus: QuizFocus) {
   function update(game: any, nextFocus: QuizFocus = { canAnswer: false }) {
     const asking = game?.phase === 'asking' && game?.question
     const last = game?.history?.[game.history.length - 1]
-    const revealed = !asking && game?.phase === 'ready' && last
-    const shown = asking ? game.question : revealed ? last : null
-
-    if (!game) setScreen(['Quiz Showdown', 'Choose a topic to begin'])
-    else if (asking) setScreen([`Round ${game.round} of ${game.rounds}`, shorten(game.question.question, 150)])
-    else if (game.status === 'finished') setScreen(['Final scores', names.map(n => `${NAMES[n] ?? n} ${game.scores?.[n] ?? 0}`).join('   ')])
-    else if (revealed) setScreen([`Round ${game.round}: the answer`, shorten(`${LETTERS[last.correct]}: ${last.options[last.correct]}`, 90)])
-    else setScreen([game.topic ?? 'Quiz Showdown', 'Get ready'])
+    // During the suspense beat the reveal is held back on the pads and podiums (the screen says "And the answer is").
+    const revealed = !asking && game?.phase === 'ready' && last && !nextFocus.suspense
+    const shown = asking ? game.question : revealed ? last : (game?.phase === 'ready' && last ? last : null)
 
     pads.forEach((pad, index) => {
       const option = shown?.options?.[index]
@@ -433,9 +427,6 @@ function build(engine: SceneEngine, state: any, focus: QuizFocus) {
 
     const moods = new Map<string, 'right' | 'wrong'>()
     for (const [name, podium] of podiums) {
-      const score = game?.scores?.[name] ?? 0
-      setLabel(podium.plateLabel, `${name}:${score}`, podium.plateMat,
-        [NAMES[name] ?? name, `${score} pts`], 256, 128, name === 'player' ? '#ffc23d' : '#fff6dc', '#0d1a44')
       const pick = revealed ? (name === 'player' ? last.player_choice : last.contestants?.[name]?.choice) : null
       const has = pick !== null && pick !== undefined
       podium.choice.visible = has
@@ -469,9 +460,49 @@ function build(engine: SceneEngine, state: any, focus: QuizFocus) {
       react(moods)
     }
   }
-  update(state, focus)
+  // ---- thinking, then buzzing in: each AI contestant by its profile's think time (presentation only) ----
+  let thinkingKey = ''
+  function think(ms: Record<string, number>) {
+    let time = 0
+    const buzzed = new Set<string>()
+    const longest = Math.max(0, ...Object.values(ms)) / 1000 + 0.5
+    engine.animate('thinking', (dt) => {
+      time += dt
+      for (const p of podiums.values()) {
+        const limit = (ms[p.name] ?? 0) / 1000
+        if (!limit) continue
+        if (time < limit) {
+          p.head.rotation.z = Math.sin(time * 2.2 + limit) * 0.18 // a puzzled sway
+          p.armR.rotation.z = 2.2                                 // hand to the chin
+          p.armR.rotation.x = -0.6
+        } else if (!buzzed.has(p.name) || time < limit + 0.4) {
+          buzzed.add(p.name)
+          const k = Math.min(1, (time - limit) / 0.4)
+          p.head.rotation.z = 0
+          p.armR.rotation.x = 0
+          p.armR.rotation.z = 2.6 * (1 - k) + 0.25 * k                // a quick buzz: the arm shoots up
+          p.figure.position.y = Math.sin(k * Math.PI) * 0.18
+        } else {
+          p.armR.rotation.set(0, 0, 0.25)
+          p.figure.position.y = 0
+        }
+      }
+      return time < longest
+    })
+  }
+  const baseUpdate = update
+  function updateAll(game: any, nextFocus: QuizFocus = { canAnswer: false }) {
+    baseUpdate(game, nextFocus)
+    const thinking = nextFocus.thinking
+    if (thinking && thinking.key !== thinkingKey && game?.phase === 'asking') {
+      thinkingKey = thinking.key
+      for (const p of podiums.values()) pose(p, 'idle')
+      think(thinking.ms)
+    }
+  }
+  updateAll(state, focus)
 
-  return { update, dispose() {} }
+  return { update: updateAll, dispose() {} }
 }
 
 const scene: SceneModule<any, QuizFocus> = {

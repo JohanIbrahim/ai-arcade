@@ -6,8 +6,12 @@
 //
 // Resizing or retrying graphics only resizes or rebuilds the picture: the game, its pending request and any
 // countdown are untouched.
-const props = defineProps<{ game: 'mystery' | 'kitchen' | 'quiz', title: string, canReset?: boolean }>()
-const emit = defineEmits<{ reset: [] }>()
+const props = defineProps<{ game: 'mystery' | 'kitchen' | 'quiz', title: string, canReset?: boolean,
+  /** The text of the surface the player is looking at, for screen readers only (never a second visible panel). */
+  mirror?: string[] }>()
+// Help is shown IN the world (Decision 129): the page draws the guide on its notebook, chalkboard or screen. The shell
+// only asks for it: on Help, and once on a first visit ('help' with first = true).
+const emit = defineEmits<{ reset: [], help: [first: boolean] }>()
 const { prefs, reducedMotion, failure, retry } = useGraphics()
 const stage = ref<HTMLElement | null>(null)
 const settings = ref<HTMLDetailsElement | null>(null)
@@ -17,38 +21,17 @@ const { play } = useArcadeAudio()
 const { health, load: checkHealth } = useHealth()
 const offline = computed(() => health.value?.games?.[props.game]?.available === false)
 
-// Short first-play guide: the real interactions, shown on a first visit, dismissable, reopened by Help. It only
-// explains; it never starts a game or a timed round.
-const INTRO: Record<typeof props.game, string[]> = {
-  mystery: [
-    'Walk the detective with W A S D (relative to the camera). Walk up to someone or something and press E to use it.',
-    'Click (or press E near) a suspect to question them: type in the card and press Enter. Their answer appears in a speech bubble.',
-    'Click a room to search it, the desk at the front to consult the case files, and the notebook on the desk to review what you found.',
-    'When you are sure, click the evidence board on the back wall: pin a suspect and a weapon, then confirm the accusation.',
-    'Drag to look around, scroll or pinch to zoom, Reset camera to see the whole house. Tab reaches every person and object; Enter picks it.',
-  ],
-  kitchen: [
-    'Walk your chef with W A S D and press E at the fridge, the recipe card or a station (or just click them).',
-    'At the open fridge, click food to drop it in the basket (Tab and Enter work too). Click an item in the basket to take it out.',
-    'Click the recipe card on the counter for your own ingredients, allergies and servings.',
-    'Click the preparation counter to send the order: that is the only thing that cooks. The crew then works in front of you.',
-  ],
-  quiz: [
-    'Click the host to choose a topic and start. Every round has 30 seconds, counted by the server.',
-    'Answer by clicking one of the four answer displays (or press 1-4). Click the host again to reveal and to go on.',
-    'The studio reacts only after the reveal. Points and the final standings come from the server.',
-  ],
-}
+// The first-play guide lives in utils/help.ts and is drawn on the game's own surfaces by the page.
 const introKey = `arcade.intro.${props.game}`
-const introOpen = ref(false)
 const introButton = ref<HTMLButtonElement | null>(null)
 onMounted(() => {
-  try { introOpen.value = !localStorage.getItem(introKey) } catch { introOpen.value = false }
+  let first = false
+  try { first = !localStorage.getItem(introKey); localStorage.setItem(introKey, '1') } catch { first = false }
+  if (first) emit('help', true)
 })
-function closeIntro() {
-  introOpen.value = false
-  try { localStorage.setItem(introKey, '1') } catch { /* fine: it shows again next time */ }
-  nextTick(() => introButton.value?.focus({ preventScroll: true }))
+function openHelp() {
+  play('click')
+  emit('help', false)
 }
 function retryStage() {
   retry()
@@ -65,9 +48,6 @@ function onKey(event: KeyboardEvent) {
     event.preventDefault() // handled here: the page's own Escape (close a card) waits for the next press
     settings.value.open = false
     ;(settings.value.querySelector('summary') as HTMLElement | null)?.focus()
-  } else if (introOpen.value) {
-    event.preventDefault()
-    closeIntro()
   }
 }
 </script>
@@ -79,8 +59,8 @@ function onKey(event: KeyboardEvent) {
       <h1 class="shell-title">{{ title }}</h1>
       <div class="shell-hud"><slot name="hud" /></div>
       <div class="shell-tools">
-        <button ref="introButton" type="button" class="small" :aria-expanded="introOpen" aria-controls="shell-intro"
-                @click="introOpen ? closeIntro() : (introOpen = true)">Help</button>
+        <button ref="introButton" type="button" class="small"
+                @click="openHelp">Help</button>
         <button type="button" class="small icon-button" :aria-pressed="prefs.sound"
                 :aria-label="prefs.sound ? 'Sound on (click to mute)' : 'Sound muted (click to turn on)'" @click="toggleSound">
           <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M4 9h4l5-4v14l-5-4H4z" fill="currentColor" />
@@ -128,11 +108,9 @@ function onKey(event: KeyboardEvent) {
         <span class="small">Its game service is not answering. Nothing was sent.</span>
         <button type="button" class="small" @click="checkHealth">Check again</button>
       </div>
-      <div v-if="introOpen" id="shell-intro" class="stage-intro card" role="region" :aria-label="`How to play ${title}`">
-        <h2>How to play</h2>
-        <ul><li v-for="line in INTRO[game]" :key="line">{{ line }}</li></ul>
-        <button type="button" class="primary small" @click="closeIntro">Got it</button>
-        <span class="muted small">Reopen it any time with Help.</span>
+      <!-- Screen-reader mirror of the surface in view: announced politely, never drawn. -->
+      <div class="sr-only" role="status" aria-live="polite" aria-atomic="true">
+        <p v-for="(line, i) in mirror ?? []" :key="i">{{ line }}</p>
       </div>
       <slot />
     </section>
