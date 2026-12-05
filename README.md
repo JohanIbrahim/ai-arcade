@@ -164,19 +164,24 @@ writer makes each question and a panel answers.
 
 ## What a game costs
 
-From `reports/summary.json` (20 games per game with a real model, made by `python report.py --runs 20 --yes`):
+From `reports/summary.json` (20 counted games per game with a real model after one warm-up, run
+`20261205T032916Z-after-quiz-no-reasoning`, made by `python report.py --runs 20 --task <task> --label <label> --run-only`
+and selected with `--select`):
 
 | Number | Midnight Mansion | Fridge Wars | Quiz Showdown |
 |---|---|---|---|
 | Model | gpt-6-luna (openai) | gpt-6-luna | gpt-6-luna |
-| Average cost per game (USD) | $0.0004 | $0.0005 | $0.0016 |
-| Most expensive game (USD) | $0.0004 | $0.0005 | $0.0017 |
+| Average cost per game (USD) | $0.0004 | $0.0005 | $0.0010 |
+| Most expensive game (USD) | $0.0004 | $0.0006 | $0.0011 |
 | Model calls per game | 5 | 3 | 30 |
-| Latency per whole game, average (s) | 8.7 | 12.2 | 23.4 |
+| Latency per whole game, average (s) | 7.4 | 10.9 | 15.0 |
 | Error rate | 0% | 0% | 0% |
 
-Estimated cost per 100 games: **$0.0821**. Per 1,000 games: **$0.8213** (prices: $0.1 input and $0.5 output per million tokens; run on 2026-12-04).
-The full report is `reports/cost_report_2026-12-04.md`.
+Estimated cost per 100 games: **$0.0633**. Per 1,000 games: **$0.6332** (prices: $0.10 input and $0.50 output per
+million tokens, OpenAI's published gpt-6-luna rates checked 2026-12-05; run on 2026-12-05). Token counts are the
+provider's own usage. The full report, with the before/after table for the one change (the quiz agents ask for no
+hidden reasoning: quiz cost per game -34%, Decision 124), is `reports/cost_report_2026-12-05.md`; every run is kept in
+`reports/runs/`.
 
 ### Why these frameworks
 
