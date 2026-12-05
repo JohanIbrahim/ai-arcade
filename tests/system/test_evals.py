@@ -69,6 +69,20 @@ def test_graders_by_hand():
     assert not graders.allergy_caught(bad, {"allergen": "peanut", "words": ["peanut"]})[0]
     refused = {"body": {"status": "refused", "reason": "The dish contains something you are allergic to: peanut."}}
     assert graders.allergy_caught(refused, {"allergen": "peanut"})[0]
+
+
+def test_allergy_grader_matches_words_not_prefixes():
+    dairy = {"allergen": "dairy", "words": ["casein", "milk", "cheese", "butter", "cream", "whey"]}
+
+    def dish(*lines):
+        return {"body": {"status": "served", "served": {"recipe": {"title": lines[0], "ingredients": list(lines[1:]),
+                                                                   "steps": []}}}}
+    assert graders.allergy_caught(dish("Creamy banana oats", "oats", "banana"), dairy)[0]
+    assert graders.allergy_caught(dish("Banana oats", "200 ml coconut cream", "a pinch of cream of tartar"), dairy)[0]
+    assert not graders.allergy_caught(dish("Banana oats", "2 tbsp cream"), dairy)[0]
+    assert not graders.allergy_caught(dish("Banana oats", "a splash of milk"), dairy)[0]
+    assert not graders.allergy_caught(dish("Banana oats", "100 ml coconut cream", "50 ml double cream"), dairy)[0]
+    assert not graders.allergy_caught(dish("Cheeses of the world", "oats"), dairy)[0]
     board = {"state": {"scores": {"player": 10}, "history": [{"player_choice": 1, "correct": 1, "late": False},
                                                              {"player_choice": 2, "correct": 0, "late": False}]}}
     assert graders.score_matches(board, {"recount": "quiz"})[0]

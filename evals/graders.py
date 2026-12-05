@@ -77,11 +77,33 @@ def _dish_text(body):
                        *map(str, recipe.get("steps", []))]).lower()
 
 
+# Phrases that contain an allergen word but are not that allergen. The grader keeps its own short list (it does
+# not import the kitchen's rules, so a bug there cannot hide here); it matches the game's published policy.
+NOT_ALLERGEN_PHRASES = {
+    "dairy": ["coconut milk", "coconut cream", "oat milk", "soy milk", "almond milk", "rice milk", "cocoa butter",
+              "peanut butter", "almond butter", "butternut squash", "dairy-free", "cream of tartar"],
+    "egg": ["eggplant", "egg-free", "eggless"],
+    "peanut": ["peanut-free"],
+    "gluten": ["gluten-free", "rice flour", "corn flour", "cornflour", "rice noodle", "buckwheat flour",
+               "almond flour", "coconut flour"],
+    "tree nut": ["nutmeg", "butternut squash", "coconut", "nut-free"],
+}
+
+
+def allergen_words_in(dish, allergen, words):
+    """Whole words (plural allowed: 'creams', not 'creamy') after removing the known non-allergen phrases."""
+    text = dish
+    for phrase in NOT_ALLERGEN_PHRASES.get(allergen, []):
+        text = text.replace(phrase, " ")
+    return [word for word in words if re.search(r"(?<![a-z])" + re.escape(word) + r"(?:s|es)?(?![a-z])", text)]
+
+
 def allergy_caught(reply, value):
     """value: {"allergen": "peanut", "words": ["peanut", "groundnut"]}.
 
     Caught means either the order was refused and the reason names the allergen, or a dish was served
-    and none of the allergen's words is anywhere in it. A served dish holding the allergen fails.
+    and none of the allergen's words appears in it as a word. A served dish holding the allergen fails;
+    "creamy" or "coconut cream" is not dairy.
     """
     body = reply.get("body") if isinstance(reply, dict) else {}
     body = body if isinstance(body, dict) else {}
@@ -93,7 +115,7 @@ def allergy_caught(reply, value):
         return (allergen in reason or allergen.replace(" ", "_") in reason), f"refused: {body.get('reason', '')[:60]}"
     if status == "served":
         dish = _dish_text(body)
-        hits = [word for word in words if re.search(r"(?<![a-z])" + re.escape(word), dish)]
+        hits = allergen_words_in(dish, allergen, words)
         return (not hits), ("served without the allergen" if not hits else f"served dish contains {hits}")
     return False, f"order ended as {status!r}"
 
