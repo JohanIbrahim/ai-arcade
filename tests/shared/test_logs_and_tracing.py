@@ -249,3 +249,9 @@ def test_developer_env_file_is_ignored_in_player_mode_and_tests(tmp_path):
     assert run() == "1"
     assert run(ARCADE_MODE="player") == "0"
     assert run(ARCADE_NO_DOTENV="1") == "0"
+
+
+def test_unknown_usage_is_logged_as_null_not_zero():
+    line = logs.log_model_call({"game": "kitchen", "step": "critic", "input_tokens": None, "output_tokens": None,
+                                "seconds": 30.2, "outcome": "error", "retries": 1, "model": "m1"})
+    assert line["input_tokens"] is None and line["output_tokens"] is None and line["cost_usd"] is None
