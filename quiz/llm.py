@@ -10,6 +10,10 @@ from fake_model import fake_reply, fake_usage
 
 GAME = "quiz"
 LITELLM_PREFIX = {"google": "gemini", "google_genai": "gemini", "custom": "openai"}
+# The one cost and latency change (Decision 124): the quiz agents write a short JSON object each, so they ask
+# reasoning models for no hidden reasoning. LiteLLM maps reasoning_effort for each provider; with drop_params
+# it is dropped for models that do not support it. Measured before and after in reports/runs/.
+REASONING_EFFORT = "none"
 
 
 def request_text(llm_request):
@@ -86,7 +90,8 @@ def get_model(step="default"):
                "num_retries": int(setting("LLM_MAX_RETRIES", "2")),
                # Reasoning models (for example OpenAI's newest) accept only their default temperature: LiteLLM
                # then drops the agent's tuned temperature instead of failing the call (Decision 123).
-               "drop_params": True}
+               "drop_params": True,
+               "reasoning_effort": REASONING_EFFORT}
     if settings["LLM_API_KEY"]:
         options["api_key"] = settings["LLM_API_KEY"]
     if settings["LLM_BASE_URL"]:
