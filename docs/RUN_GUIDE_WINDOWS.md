@@ -321,6 +321,9 @@ Everything above works with an empty `.env`. To play with a real model, and to m
 `report.py` work without extra steps, this is the full set of settings the program uses. Fill in the values
 in angle brackets yourself, in Notepad. Never paste the finished file anywhere.
 
+For switching providers (OpenAI, Gemini), checking which model each service really runs, the task-wide
+spending limit, the benchmark and the real evals, follow `docs/REAL_LLM_RUN_GUIDE_WINDOWS.md` after this step.
+
 ```text
 LLM_PROVIDER=openai
 LLM_MODEL=<the bare model name, for example gpt-6-luna>
