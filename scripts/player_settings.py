@@ -30,6 +30,10 @@ PROVIDERS = {
 FIELDS = ("provider", "model", "api_key", "base_url", "smtp_host", "smtp_port", "smtp_user", "smtp_password",
           "mail_from")
 TEST_TIMEOUT_SECONDS = 20
+# A reasoning model may spend a few tokens thinking before it answers; 16 keeps the test tiny but answerable.
+OPENAI_TEST_TOKENS = 16
+# The provider accepted the key and the model but stopped at the tiny token limit: the connection works.
+OUTPUT_LIMIT_PHRASES = ("output limit was reached", "max_tokens was reached")
 
 
 def default_data_dir():
@@ -186,8 +190,20 @@ def test_request(settings):
     elif provider == "openai":
         base = base or "https://api.openai.com/v1"
     headers = {"authorization": f"Bearer {key}"} if key else {}
-    return (f"{base}/chat/completions",
-            {"model": model, "max_tokens": 1, "messages": [{"role": "user", "content": "Say OK"}]}, headers)
+    body = {"model": model, "messages": [{"role": "user", "content": "Say OK"}]}
+    if provider == "openai":
+        # Newer OpenAI models (reasoning ones included) reject max_tokens and want max_completion_tokens.
+        body["max_completion_tokens"] = OPENAI_TEST_TOKENS
+    else:
+        body["max_tokens"] = 1
+    return f"{base}/chat/completions", body, headers
+
+
+def _with_completion_tokens(body):
+    """The same request with max_completion_tokens instead of max_tokens (for servers that ask for it)."""
+    changed = {k: v for k, v in body.items() if k != "max_tokens"}
+    changed["max_completion_tokens"] = OPENAI_TEST_TOKENS
+    return changed
 
 
 def test_key(settings, post=_post):
@@ -201,5 +217,15 @@ def test_key(settings, post=_post):
     try:
         post(url, body, headers)
     except Exception as error:  # every failure becomes a message for the pop-up
-        return False, _error_text(error)
+        message = _error_text(error)
+        if any(phrase in message for phrase in OUTPUT_LIMIT_PHRASES):
+            return True, "Connection verified!"
+        # An OpenAI-compatible server that wants max_completion_tokens: ask once more the way it asks.
+        if "max_tokens" in body and "max_completion_tokens" in message:
+            try:
+                post(url, _with_completion_tokens(body), headers)
+            except Exception as again:
+                return False, _error_text(again)
+            return True, "Connection verified!"
+        return False, message
     return True, "Connection verified!"

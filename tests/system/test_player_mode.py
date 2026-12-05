@@ -184,6 +184,40 @@ def test_test_key_reports_success_and_exact_errors():
     assert player_settings.test_key({"provider": "openai", "model": "gpt-4o-mini"})[0] is False
 
 
+def _http_400(url, message):
+    import io
+    body = io.BytesIO(json.dumps({"error": {"message": message}}).encode())
+    return urllib.error.HTTPError(url, 400, "Bad Request", {}, body)
+
+
+def test_test_key_uses_max_completion_tokens_for_openai():
+    # Newer OpenAI models answer HTTP 400 "Unsupported parameter: 'max_tokens'"; the test must not send it.
+    _, body, _ = player_settings.test_request({"provider": "openai", "model": "gpt-6-luna", "api_key": "k"})
+    assert "max_tokens" not in body and body["max_completion_tokens"] == player_settings.OPENAI_TEST_TOKENS
+    _, body, _ = player_settings.test_request({"provider": "openrouter", "model": "a/b", "api_key": "k"})
+    assert body["max_tokens"] == 1
+
+
+def test_test_key_retries_once_when_a_server_asks_for_max_completion_tokens():
+    sent = []
+
+    def picky(url, body, headers):
+        sent.append(body)
+        if "max_tokens" in body:
+            raise _http_400(url, "Unsupported parameter: 'max_tokens' is not supported with this model. "
+                                 "Use 'max_completion_tokens' instead.")
+        return {}
+    ok, message = player_settings.test_key({"provider": "openrouter", "model": "openai/x", "api_key": "k"}, post=picky)
+    assert ok and message == "Connection verified!" and len(sent) == 2 and "max_completion_tokens" in sent[1]
+
+
+def test_test_key_counts_a_token_limit_stop_as_connected():
+    def stopped(url, body, headers):
+        raise _http_400(url, "Could not finish the message because max_tokens or model output limit was reached.")
+    ok, _ = player_settings.test_key({"provider": "openai", "model": "gpt-6-luna", "api_key": "k"}, post=stopped)
+    assert ok
+
+
 # ---- the launcher's layout and the bundle -----------------------------------------------------------------------
 
 def test_bundle_layout_is_detected(tmp_path):

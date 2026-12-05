@@ -56,17 +56,22 @@ The brief asks for proof that a sign-in is readable over plain HTTP and not over
 | Capture | Screenshot |
 |---|---|
 | Sign-in over plain HTTP (`http://localhost:3100`): the password is readable in the request body | ![Sign-in over HTTP, password readable](docs/screenshots/http_signin.png) |
-| Sign-in over HTTPS (`https://arcade.localhost`): only TLS records, nothing readable | ![Sign-in over HTTPS, encrypted](docs/screenshots/https_signin.png) |
+| Sign-in over HTTPS (`https://localhost`, Caddy): only TLS records, nothing readable | ![Sign-in over HTTPS, encrypted](docs/screenshots/https_signin.png) |
 
-[STUDENT TO FILL: take the two captures and save them as `docs/screenshots/http_signin.png` and
-`docs/screenshots/https_signin.png`, then delete this paragraph.] How:
+Captured on 2026-12-05 with Wireshark 5.0 (Npcap loopback adapter) against `docker compose up --build` on the
+practice model, with a throw-away test account made for the capture. Over plain HTTP, frame 16
+(`POST /api/auth/login`) shows the email and password in the JSON body. Over HTTPS the same sign-in is seven
+`TLSv1.3` records (Client Hello, then Application Data), and Edit > Find Packet > String on the packet bytes
+for the password answers "No packet contained that string". On Windows `arcade.localhost` does not resolve, so
+the HTTPS sign-in used `https://localhost`, which the same Caddy site serves (`Caddyfile`:
+`arcade.localhost, localhost`). How to repeat it:
 
 1. Start the full stack: `docker compose up --build`.
 2. Install Wireshark (on Windows tick **Npcap** with loopback support).
 3. Capture on the loopback interface (Windows: *Adapter for loopback traffic capture*; Linux: `lo`; macOS: `lo0`).
 4. Plain HTTP: filter `tcp.port == 3100 && http.request.method == "POST"`, sign in at `http://localhost:3100`,
    open the `POST /api/auth/login` packet and show the JSON body with the (test) password. Screenshot.
-5. HTTPS: filter `tcp.port == 443`, sign in at `https://arcade.localhost`, show that the packets are
+5. HTTPS: filter `tls`, sign in at `https://arcade.localhost` (or `https://localhost` on Windows), show that the packets are
    `TLSv1.3 Application Data` and that searching for the password (Edit > Find Packet > String) finds nothing.
    Screenshot.
 

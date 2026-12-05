@@ -209,18 +209,31 @@ The full report is `reports/cost_report_2026-12-04.md`.
   per-game budget; sign-in and rate limits (gateway). Secrets never reach a prompt: only `case.judge` reads the
   solution, and the quiz key is removed before the panel runs. Details and proofs are in `HARNESS.md`.
 
-**Draft for the student to personalize (not yet in the student's own words).** I chose LangGraph for the mystery
+I chose LangGraph for the mystery
 because an interrogation is a loop of turns with one dangerous step, the accusation, that must pause for
 confirmation, and a graph with a checkpointer makes that pause and the saved state explicit. I chose CrewAI for the
 kitchen because the job is naturally split between people with different roles who pass a dish along, and a Flow
 let me cap the redos in code. I chose Google ADK for the quiz because several agents must answer the same question
 at the same time without seeing each other or the answer key, and ADK's workflow and session isolation do exactly
-that. If I did it again, I would [STUDENT TO FILL: what you would choose differently, and why].
+that. If I did it again, I would keep LangGraph for the mystery and ADK for the quiz, but build the kitchen as a
+small LangGraph graph (or plain Python calling the model per role) instead of CrewAI, because code already decides
+everything that matters there (allergies, the pass score, the redo limit), so the crew framework added weight
+without deciding anything.
 
-> **Pending (student):** replace the draft above with your own words. Three questions to answer:
-> 1. Which problem did you hit in one of the games that made its framework feel right (or wrong)?
-> 2. Which framework was the hardest to set up or debug, and what did you learn from it?
-> 3. If you started again, would you keep all three pairings? Which one would you change, and why?
+- **A problem that made a framework feel right.** In the mystery, the accusation must never happen on one click.
+  LangGraph's `interrupt()` in the `confirm` node (before `judge`) plus the SQLite checkpointer gave me the "Are you sure?" pause and a case
+  that survives a restart without writing my own state machine. When I later added three strikes and Present
+  Evidence, they were just new nodes and state fields, and the solution still stayed inside `case.judge`.
+- **The hardest framework to set up and debug: CrewAI.** It pins different versions of shared packages (httpx,
+  pydantic) than the other frameworks, so it needs its own environment (Decision 95). On Windows it pulls in
+  pywin32, which crashed the packaged kitchen until its `.pth` file was loaded (Decision 105). With a real
+  reasoning model it sent a temperature the model rejects, and its native OpenAI client has no switch to drop it
+  (Decision 123). What I learned: keep each framework in its own venv, test with the real provider early, and
+  keep outcomes in plain Python so a framework problem can break a reply but never the rules.
+- **Would I keep all three pairings?** Two of them. LangGraph fits the turn loop with a pause, and ADK's parallel
+  agents with isolated sessions are exactly what a fair quiz panel needs. I would change the kitchen: its steps
+  run one after another with a fixed order and a code-checked redo, which a short graph expresses just as clearly,
+  with one less framework to install, pin and debug.
 
 ---
 

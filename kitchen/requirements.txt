@@ -1,7 +1,9 @@
+crewai-core==1.15.49
 crewai==1.15.49
 fastapi==0.165.1
 httpx==0.28.1
 pydantic==2.12.5
 pytest==9.2.0
 python-dotenv==1.2.4
+starlette==1.10.0
 uvicorn[standard]==0.55.0
