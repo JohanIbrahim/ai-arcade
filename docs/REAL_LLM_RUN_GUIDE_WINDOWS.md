@@ -113,8 +113,8 @@ rem ... play one game in the browser ...
 .venv\Scripts\python.exe scripts\proof_calls.py save 20261205-ui-openai-gpt-6-luna mystery
 ```
 
-Keep the Browser window in view while playing: a hidden or minimised tab pauses the 3D scene, so speech bubbles
-wait until you look again.
+Keep the Browser window in view while playing: a hidden or minimised tab pauses the 3D scene, so new surface text
+waits until you look again.
 
 ## 6. One spending limit for everything
 

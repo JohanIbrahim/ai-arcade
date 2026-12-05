@@ -1,0 +1,74 @@
+{
+  "run_id": "20261205-ui-merged-openai-gpt-6-luna",
+  "game": "kitchen",
+  "saved_at": "2026-12-05T09:06:50+00:00",
+  "service_health": {
+    "provider": "openai",
+    "model": "gpt-6-luna"
+  },
+  "settings": {
+    "provider": "openai",
+    "model": "gpt-6-luna"
+  },
+  "prices_per_million": {
+    "input": 0.1,
+    "output": 0.5
+  },
+  "cost_usd": 0.0007585,
+  "calls": 3,
+  "unknown_usage_calls": 0,
+  "retries": 0,
+  "input_tokens": 2250,
+  "output_tokens": 1067,
+  "latency_s_total": 15.724,
+  "rows": [
+    {
+      "step": "inspector",
+      "input_tokens": 409,
+      "output_tokens": 50,
+      "cached_input_tokens": 0,
+      "reasoning_tokens": 12,
+      "usage_known": true,
+      "model": "gpt-6-luna",
+      "outcome": "ok",
+      "retries": 0,
+      "request_id": "req_b57b212adcc2",
+      "player_id": "TQ-7DJ4U3XJ",
+      "started_at": "2026-12-05T09:06:21.842+00:00",
+      "ended_at": "2026-12-05T09:06:26.511+00:00",
+      "latency_s": 4.669
+    },
+    {
+      "step": "cook",
+      "input_tokens": 1153,
+      "output_tokens": 617,
+      "cached_input_tokens": 0,
+      "reasoning_tokens": 358,
+      "usage_known": true,
+      "model": "gpt-6-luna",
+      "outcome": "ok",
+      "retries": 0,
+      "request_id": "req_b57b212adcc2",
+      "player_id": "TQ-7DJ4U3XJ",
+      "started_at": "2026-12-05T09:06:27.550+00:00",
+      "ended_at": "2026-12-05T09:06:34.350+00:00",
+      "latency_s": 6.799
+    },
+    {
+      "step": "critic",
+      "input_tokens": 688,
+      "output_tokens": 400,
+      "cached_input_tokens": 0,
+      "reasoning_tokens": 338,
+      "usage_known": true,
+      "model": "gpt-6-luna",
+      "outcome": "ok",
+      "retries": 0,
+      "request_id": "req_b57b212adcc2",
+      "player_id": "TQ-7DJ4U3XJ",
+      "started_at": "2026-12-05T09:06:35.113+00:00",
+      "ended_at": "2026-12-05T09:06:39.368+00:00",
+      "latency_s": 4.256
+    }
+  ]
+}

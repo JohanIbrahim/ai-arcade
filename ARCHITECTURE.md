@@ -36,11 +36,16 @@ outcomes; the games push finished results to the gateway, which owns the leaderb
 The 3D scenes add no new path to the server. On a game page:
 
 ```
-3D scene (canvas, three.js)  --pick: "suspect s2", "pad 1", "tomato"-->  page (GameShell + anchored cards)
+3D scene (canvas, three.js)  --pick: "suspect s2", "pad 1", "tomato"-->  page (GameShell + in-world surfaces)
 HTML buttons, forms, keys    --------------------------------------->  page
 page  --one command-->  game controller (useMystery / useKitchen / useQuiz, one request gate per game)
 controller  --existing /api/... call-->  Nuxt server routes  -->  gateway  -->  game service
 ```
+
+All game text is drawn on canvas surfaces inside the scene (`web/app/scene/surface.ts`, Decision 129): the Mansion
+notebook and evidence board, the kitchen chalkboard and star board, the quiz studio and podium screens. What a
+surface says is a pure function of the public game view (`web/app/utils/*Boards.ts`), so it can never show a secret;
+typing uses real HTML inputs placed over the inspected surface.
 
 In the Mansion and the kitchen the player can also walk (W A S D, `web/app/scene/walker.ts`). Walking only moves
 the character in the picture and sends nothing; pressing **E** near something emits the same pick as a click.
