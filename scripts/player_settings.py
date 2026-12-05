@@ -17,7 +17,7 @@ WINDOWS = os.name == "nt"
 
 # provider: (label, needs a key, default base URL, example model). Examples checked 2026-12-05: gpt-6-luna in
 # OpenAI's model list (API) and pricing page; gemini-3.5-flash-lite on Google's Gemini API models page (GA,
-# not yet called from here: no Gemini key); older names such as gpt-4o-mini or gemini-2.5-* are retired.
+# played on all three games on 2026-12-05, docs/MODEL_AGNOSTIC_PROOF.md); older names such as gpt-4o-mini or gemini-2.5-* are retired.
 PROVIDERS = {
     "openai": ("OpenAI", True, "", "gpt-6-luna"),
     "anthropic": ("Anthropic", True, "", "claude-haiku-5-5"),
