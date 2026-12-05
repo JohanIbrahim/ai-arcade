@@ -6,15 +6,26 @@ runs, reads the model calls each game service recorded, and writes:
   reports/summary.json             the numbers, all recomputable from the CSV
   reports/cost_report_<date>.md    the readable report
 
-Usage:  python report.py --runs 20 --yes
+Every run is also kept, never overwritten, in reports/runs/<run_id>/ with a meta.json sidecar (UTC times,
+git revision, dependency versions, a settings fingerprint without secrets, the services' effective
+provider and model, calls with unknown usage). --select <run_id> rebuilds the final files in reports/ from
+a stored run without calling any model (add --baseline-run <run_id> for the before/after table).
+Token counts are the provider's own usage; a call without returned usage is left blank (unknown), never
+estimated. Spending is checked against SPENDING_LIMIT_USD as one ceiling for the whole --task
+(harness/spend_ledger.py), across report runs and evals.
+
+Usage:  python report.py --runs 20 --yes --task my-task --label baseline
 LLM_PROVIDER=fake (the default) costs nothing. A real provider is only used when .env says so.
 """
 import argparse
 import csv
 import json
+import hashlib
 import math
+import platform
 import secrets
 import statistics
+import subprocess
 import sys
 import time
 from datetime import datetime, timezone
@@ -27,6 +38,7 @@ for folder in ("shared", "harness"):
 
 import httpx  # noqa: E402
 
+import spend_ledger  # noqa: E402
 from arcade import llm_settings, setting  # noqa: E402
 
 RUNS_PER_GAME = 20
@@ -62,6 +74,12 @@ SCENARIOS = {
 EXPECTED_CALLS = {"mystery": 5, "kitchen": 3, "quiz": 30}
 EXPECTED_NOTE = {"kitchen": "3 when the first dish passes, up to 7 with two redos"}
 KITCHEN_DONE = ("served", "refused", "failed")
+# Pre-flight estimate only (about 2-3x the measured averages per call, 2026-12-04 baseline): input, output.
+ESTIMATE_TOKENS_PER_CALL = {"mystery": (400, 300), "kitchen": (1500, 800), "quiz": (400, 250)}
+PACKAGES = {"mystery": ("langchain", "langchain-core", "langgraph", "langchain-openai",
+                        "langchain-google-genai"),
+            "kitchen": ("crewai", "litellm", "openai"),
+            "quiz": ("google-adk", "google-genai", "litellm", "openai")}
 POLL_SECONDS = 0.25
 GAME_TIMEOUT_SECONDS = 600
 
@@ -85,9 +103,22 @@ def prices():
     return float(setting("PRICE_INPUT_PER_M", "0") or 0), float(setting("PRICE_OUTPUT_PER_M", "0") or 0)
 
 
+def tokens(value):
+    """An integer token count, or None when it is unknown (missing or a blank CSV cell)."""
+    return None if value is None or value == "" else int(value)
+
+
 def cost(call):
+    """Cost from the provider's own usage; None when the usage is unknown."""
+    tokens_in, tokens_out = tokens(call.get("input_tokens")), tokens(call.get("output_tokens"))
+    if tokens_in is None or tokens_out is None:
+        return None
     price_in, price_out = prices()
-    return (int(call.get("input_tokens") or 0) * price_in + int(call.get("output_tokens") or 0) * price_out) / 1_000_000
+    return (tokens_in * price_in + tokens_out * price_out) / 1_000_000
+
+
+def known(value):
+    return float(value) if value not in (None, "") else 0.0
 
 
 def spending_limit():
@@ -111,8 +142,9 @@ def to_row(game, run, call):
     return {
         "game": game, "run": int(run), "step": call.get("step", ""),
         "started_at": iso(started), "ended_at": iso(ended), "latency_s": round(ended - started, 6),
-        "input_tokens": int(call.get("input_tokens") or 0), "output_tokens": int(call.get("output_tokens") or 0),
-        "cost_usd": round(cost(call), 10), "outcome": call.get("outcome") or "ok",
+        "input_tokens": "" if tokens(call.get("input_tokens")) is None else int(call["input_tokens"]),
+        "output_tokens": "" if tokens(call.get("output_tokens")) is None else int(call["output_tokens"]),
+        "cost_usd": "" if cost(call) is None else round(cost(call), 10), "outcome": call.get("outcome") or "ok",
         "retries": int(call.get("retries") or 0), "model": call.get("model") or "",
     }
 
@@ -133,9 +165,10 @@ def summarise(game, calls, action_latencies, game_latencies=None):
         by_run.setdefault(int(row["run"]), []).append(row)
     runs = sorted(by_run)
     per_run_calls = [len(by_run[run]) for run in runs]
-    per_run_cost = [sum(float(row["cost_usd"]) for row in by_run[run]) for run in runs]
-    per_run_in = [sum(int(row["input_tokens"]) for row in by_run[run]) for run in runs]
-    per_run_out = [sum(int(row["output_tokens"]) for row in by_run[run]) for run in runs]
+    # Unknown usage (blank cells) adds nothing here; meta.json counts those calls (unknown_usage_calls).
+    per_run_cost = [sum(known(row["cost_usd"]) for row in by_run[run]) for run in runs]
+    per_run_in = [sum(tokens(row["input_tokens"]) or 0 for row in by_run[run]) for run in runs]
+    per_run_out = [sum(tokens(row["output_tokens"]) or 0 for row in by_run[run]) for run in runs]
     per_run_span = [max(parse_iso(row["ended_at"]) for row in by_run[run]) -
                     min(parse_iso(row["started_at"]) for row in by_run[run]) for run in runs]
     latencies = [float(row["latency_s"]) for row in calls]
@@ -286,21 +319,21 @@ def top_step(rows):
     totals = {}
     for row in rows:
         key = (row["game"], row["step"])
-        totals[key] = totals.get(key, 0.0) + float(row["cost_usd"])
+        totals[key] = totals.get(key, 0.0) + known(row["cost_usd"])
     everything = sum(totals.values())
     if not totals:
         return None
     (game, step), spent = max(totals.items(), key=lambda item: item[1])
-    tokens = {}
+    used = {}
     for row in rows:
         key = (row["game"], row["step"])
-        tokens[key] = tokens.get(key, 0) + int(row["input_tokens"]) + int(row["output_tokens"])
+        used[key] = used.get(key, 0) + (tokens(row["input_tokens"]) or 0) + (tokens(row["output_tokens"]) or 0)
     if everything == 0:
-        (game, step), _ = max(tokens.items(), key=lambda item: item[1])
+        (game, step), _ = max(used.items(), key=lambda item: item[1])
         spent = 0.0
     return {"game": game, "step": step, "cost_usd": round(spent, 10),
             "share": round(spent / everything, 6) if everything else 0.0,
-            "tokens": tokens[(game, step)], "token_share": round(tokens[(game, step)] / max(1, sum(tokens.values())), 6)}
+            "tokens": used[(game, step)], "token_share": round(used[(game, step)] / max(1, sum(used.values())), 6)}
 
 
 def money(value):
@@ -315,6 +348,12 @@ def markdown(meta, summaries, rows, baseline=None):
              "(not counted). Percentiles use the nearest-rank method.", ""]
     if meta.get("stopped_early"):
         lines += [f"**Stopped early:** the spending limit of ${meta['spending_limit_usd']} was reached.", ""]
+    unknown = sum((meta.get("unknown_usage_calls") or {}).values())
+    if unknown:
+        lines += [f"**Usage unknown for {unknown} call(s):** the provider returned no token counts, so their "
+                  "token and cost cells are blank and they add nothing to the totals below.", ""]
+    if meta.get("run_id"):
+        lines += [f"Run `{meta['run_id']}` (all files and the meta.json sidecar: `reports/runs/{meta['run_id']}/`).", ""]
     if meta["provider"] == "fake":
         lines += ["> This run used the practice model (`LLM_PROVIDER=fake`): it checks the plumbing only. "
                   "Latency and cost are not real. Run again with the real model for the hand-in.", ""]
@@ -363,8 +402,8 @@ def markdown(meta, summaries, rows, baseline=None):
             for key in ("calls_avg", "latency_game_avg", "cost_game_avg"):
                 if key in before:
                     lines.append(f"| {game} | {key} | {before[key]} | {summaries[game][key]} |")
-        lines += ["", "[STUDENT TO FILL] Name the change you made between the two runs and say in one sentence "
-                  "whether it was worth it.", ""]
+        lines += ["", meta.get("change_note") or "[STUDENT TO FILL] Name the change you made between the two runs "
+                  "and say in one sentence whether it was worth it.", ""]
     else:
         lines += ["[STUDENT TO FILL] Pick one change (a cheaper model for a simple step such as the quiz host or "
                   "the mystery narrator, a shorter prompt, parallel calls, or caching), make it, run "
@@ -376,11 +415,12 @@ def markdown(meta, summaries, rows, baseline=None):
     return "\n".join(lines)
 
 
-def write_report(rows, summaries, meta, folder, baseline=None):
+def write_report(rows, summaries, meta, folder, baseline=None, stem=None):
     folder = Path(folder)
     folder.mkdir(parents=True, exist_ok=True)
     date = meta["date"]
-    csv_path = folder / f"cost_report_{date}.csv"
+    stem = stem or f"cost_report_{date}"
+    csv_path = folder / f"{stem}.csv"
     with csv_path.open("w", newline="", encoding="utf-8") as handle:
         writer = csv.DictWriter(handle, fieldnames=CSV_COLUMNS, lineterminator="\n")
         writer.writeheader()
@@ -395,7 +435,7 @@ def write_report(rows, summaries, meta, folder, baseline=None):
     summary["top_step"] = meta.get("top_step")
     summary_path = folder / "summary.json"
     summary_path.write_text(json.dumps(summary, indent=2) + "\n", encoding="utf-8")
-    md_path = folder / f"cost_report_{date}.md"
+    md_path = folder / f"{stem}.md"
     md_path.write_text(markdown(meta, summaries, rows, baseline), encoding="utf-8")
     return csv_path, summary_path, md_path
 
@@ -409,6 +449,118 @@ def arcade_totals(summaries, rows):
         "cost_per_1000_games": round(average * 1000, 8),
         "error_rate": round(sum(1 for row in rows if row["outcome"] != "ok") / len(rows), 6) if rows else 0.0,
     }
+
+
+# ---- run records -------------------------------------------------------------------
+
+def new_run_id(label):
+    stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+    safe = "".join(ch if ch.isalnum() or ch in "-_" else "-" for ch in (label or "run"))[:40]
+    return f"{stamp}-{safe}"
+
+
+def git_revision():
+    try:
+        head = subprocess.run(["git", "rev-parse", "HEAD"], cwd=ROOT, capture_output=True, text=True,
+                              timeout=20).stdout.strip()
+        dirty = subprocess.run(["git", "status", "--porcelain", "--untracked-files=no"], cwd=ROOT,
+                               capture_output=True, text=True, timeout=20).stdout.strip()
+    except (OSError, subprocess.SubprocessError):
+        return {"commit": None, "dirty": None}
+    return {"commit": head or None, "dirty": bool(dirty)}
+
+
+def dependency_versions():
+    """Framework versions from each game's own virtualenv (names and versions only)."""
+    found = {}
+    for game, names in PACKAGES.items():
+        python = next((path for path in (ROOT / game / ".venv" / "Scripts" / "python.exe",
+                                         ROOT / game / ".venv" / "bin" / "python") if path.exists()), None)
+        if python is None:
+            found[game] = None
+            continue
+        code = ("import json,sys\nfrom importlib import metadata\nout={}\nfor n in sys.argv[1:]:\n"
+                "    try: out[n]=metadata.version(n)\n    except metadata.PackageNotFoundError: out[n]=None\n"
+                "out['python']=sys.version.split()[0]\nprint(json.dumps(out))")
+        try:
+            done = subprocess.run([str(python), "-c", code, *names], capture_output=True, text=True, timeout=60)
+            found[game] = json.loads(done.stdout)
+        except (OSError, ValueError, subprocess.SubprocessError):
+            found[game] = None
+    return found
+
+
+def config_fingerprint():
+    """A hash of the model settings that change cost or behaviour. The API key is never part of it."""
+    settings = llm_settings()
+    shown = {"provider": settings["LLM_PROVIDER"], "model": settings["LLM_MODEL"],
+             "base_url_set": bool(settings["LLM_BASE_URL"]), "api_key_set": bool(settings["LLM_API_KEY"]),
+             "max_retries": setting("LLM_MAX_RETRIES", "2"), "timeout_s": setting("LLM_TIMEOUT_SECONDS", "30"),
+             "price_input_per_m": prices()[0], "price_output_per_m": prices()[1]}
+    digest = hashlib.sha256(json.dumps(shown, sort_keys=True).encode("utf-8")).hexdigest()[:16]
+    return {"sha256_16": digest, "fields": shown}
+
+
+def effective_services(player, games):
+    """What each running game service says it uses (its /health has no secrets)."""
+    seen = {}
+    for game in games:
+        try:
+            body = player.http.get(f"{player.service_url(game)}/health").json()
+            seen[game] = {"provider": body.get("provider"), "model": body.get("model")}
+        except (httpx.HTTPError, ValueError):
+            seen[game] = None
+    return seen
+
+
+def estimate_usd(games, runs):
+    price_in, price_out = prices()
+    return {game: EXPECTED_CALLS[game] * runs * (ESTIMATE_TOKENS_PER_CALL[game][0] * price_in +
+                                                  ESTIMATE_TOKENS_PER_CALL[game][1] * price_out) / 1_000_000
+            for game in games}
+
+
+def write_extra(folder, extras):
+    """calls_extra.csv: per-call data that is not in the fixed CSV columns."""
+    columns = ["game", "run", "step", "started_at", "request_id", "usage_known", "cached_input_tokens",
+               "reasoning_tokens"]
+    with (Path(folder) / "calls_extra.csv").open("w", newline="", encoding="utf-8") as handle:
+        writer = csv.DictWriter(handle, fieldnames=columns, lineterminator="\n")
+        writer.writeheader()
+        for row in extras:
+            writer.writerow({key: "" if row.get(key) is None else row.get(key) for key in columns})
+
+
+def extra_of(game, run, call):
+    return {"game": game, "run": run, "step": call.get("step", ""), "started_at": iso(call["started"]),
+            "request_id": call.get("request_id"),
+            "usage_known": call.get("input_tokens") is not None and call.get("output_tokens") is not None,
+            "cached_input_tokens": call.get("cached_input_tokens"), "reasoning_tokens": call.get("reasoning_tokens")}
+
+
+def select_run(args):
+    """Rebuild the final reports/ files from a stored run (no model calls)."""
+    runs_dir = Path(args.reports_dir) / "runs"
+    folder = runs_dir / args.select
+    if not (folder / "meta.json").exists():
+        print(f"No stored run {args.select} in {runs_dir}.")
+        return 2
+    meta = json.loads((folder / "meta.json").read_text(encoding="utf-8"))
+    with (folder / "cost_report.csv").open(encoding="utf-8") as handle:
+        rows = list(csv.DictReader(handle))
+    summary = json.loads((folder / "summary.json").read_text(encoding="utf-8"))
+    summaries = {game: summary[game] for game in GAMES}
+    baseline = None
+    if args.baseline_run:
+        base = runs_dir / args.baseline_run / "summary.json"
+        baseline = {"file": f"reports/runs/{args.baseline_run}/summary.json",
+                    "summary": json.loads(base.read_text(encoding="utf-8"))}
+    if args.change_note:
+        meta["change_note"] = Path(args.change_note).read_text(encoding="utf-8").strip()
+    written = write_report(rows, summaries, meta, args.reports_dir, baseline)
+    for path in written:
+        print(f"Wrote {path} (from run {args.select})")
+    return 0
 
 
 # ---- main ---------------------------------------------------------------------------
@@ -426,11 +578,20 @@ def parse_args(argv=None):
     parser.add_argument("--reports-dir", default=str(ROOT / "reports"), help="where to write the files")
     parser.add_argument("--date", default=None, help="date in file names (default today, UTC)")
     parser.add_argument("--baseline", default=None, help="an earlier summary.json to compare against")
+    parser.add_argument("--label", default="run", help="short name in the run id, e.g. baseline or after")
+    parser.add_argument("--task", default="default",
+                        help="spend-ledger task: SPENDING_LIMIT_USD caps all runs and evals of this task together")
+    parser.add_argument("--run-only", action="store_true",
+                        help="write only <reports-dir>/runs/<run_id>/, not the final files (pick one later with --select)")
+    parser.add_argument("--select", default=None, help="rebuild the final files from a stored run id")
+    parser.add_argument("--baseline-run", default=None, help="with --select: the stored run to compare against")
+    parser.add_argument("--change-note", default=None, help="with --select: text file for 'One change ...'")
     return parser.parse_args(argv)
 
 
 def confirm(args, games):
     total = 0
+    estimate = estimate_usd(games, args.runs + args.warmup)
     print("Expected model calls:")
     for game in games:
         count = EXPECTED_CALLS[game] * (args.runs + args.warmup)
@@ -438,6 +599,19 @@ def confirm(args, games):
         note = f" ({EXPECTED_NOTE[game]})" if game in EXPECTED_NOTE else ""
         print(f"  {game}: {EXPECTED_CALLS[game]} per game x {args.runs + args.warmup} games = {count}{note}")
     print(f"  total: about {total}")
+    price_in, price_out = prices()
+    print(f"Price-based estimate (prices {price_in}/{price_out} USD per million input/output tokens, about 2-3x "
+          f"the measured tokens per call): " + ", ".join(f"{game} ${value:.4f}" for game, value in estimate.items())
+          + f", total ${sum(estimate.values()):.4f}")
+    if llm_settings()["LLM_PROVIDER"].lower() != "fake":
+        limit = spending_limit()
+        try:
+            left = spend_ledger.require(args.task, limit, sum(estimate.values()), "This run")
+        except spend_ledger.LedgerFull as error:
+            print(f"Not started: {error}")
+            return False
+        print(f"Task '{args.task}': ${spend_ledger.spent(args.task):.4f} already spent, ${left:.4f} left of "
+              f"${limit:.2f}.")
     settings = llm_settings()
     print(f"Provider {settings['LLM_PROVIDER']}, model {settings['LLM_MODEL']}, spending limit "
           f"{spending_limit() or 'none'} USD.")
@@ -448,6 +622,8 @@ def confirm(args, games):
 
 def main(argv=None):
     args = parse_args(argv)
+    if args.select:
+        return select_run(args)
     games = [game.strip() for game in args.games.split(",") if game.strip() in GAMES]
     if not games or args.runs < 1 or args.warmup < 0:
         print("Nothing to run.")
@@ -463,25 +639,50 @@ def main(argv=None):
     rows, actions, walls = [], {game: [] for game in GAMES}, {game: [] for game in GAMES}
     failures, spent, stopped = [], 0.0, False
     limit = spending_limit()
+    real = llm_settings()["LLM_PROVIDER"].lower() != "fake"
+    run_id = new_run_id(args.label)
+    run_folder = Path(args.reports_dir) / "runs" / run_id
+    if run_folder.exists():
+        print(f"{run_folder} already exists; runs are never overwritten.")
+        return 2
+    started_utc = datetime.now(timezone.utc).isoformat(timespec="seconds")
+    extras, counts, unknown_calls, retried = [], {game: 0 for game in GAMES}, {game: 0 for game in GAMES}, 0
+    price_in, price_out = prices()
+    per_game = estimate_usd(games, 1)
+    services = effective_services(player, games)
     try:
         player.sign_up()
         for game in games:
             for run in [0] * args.warmup + list(range(1, args.runs + 1)):
+                if real:
+                    try:  # reserve one game in flight before starting it
+                        spend_ledger.require(args.task, limit, per_game[game], f"{game} run {run}")
+                    except spend_ledger.LedgerFull as error:
+                        stopped = True
+                        print(f"Stopping before the limit: {error}")
+                        break
                 player.clear_calls()
                 taken, wall, error = play_one(game, SCENARIOS[game], player, run)
                 calls = player.calls(game, run)
-                spent += sum(cost(call) for call in calls)
+                counts[game] += len(calls)
+                retried += sum(int(call.get("retries") or 0) for call in calls)
+                if real:
+                    spent += spend_ledger.add(args.task, "report.py", run_id, calls, price_in, price_out,
+                                              note=f"{game} {'warm-up' if run == 0 else f'run {run}'}")
+                else:  # the practice model: the plain per-run check still applies (tests use made-up prices)
+                    spent += sum(cost(call) or 0.0 for call in calls)
                 if run > 0:
                     rows.extend(to_row(game, run, call) for call in calls)
+                    extras.extend(extra_of(game, run, call) for call in calls)
+                    unknown_calls[game] += sum(1 for call in calls if cost(call) is None)
                     actions[game].extend(taken)
                     walls[game].append(wall)
                 if error:
                     failures.append(f"{game} run {run}: {error}")
                 label = "warm-up" if run == 0 else f"run {run}/{args.runs}"
                 print(f"  {game} {label}: {len(calls)} calls, {wall:.2f}s" + (f", {error}" if error else ""))
-                if limit and spent >= limit:
+                if not real and limit and spent >= limit:
                     stopped = True
-                    print(f"Spending limit {limit} USD reached ({spent:.4f} USD). Stopping early.")
                     break
             if stopped:
                 break
@@ -497,10 +698,25 @@ def main(argv=None):
             "stopped_early": stopped, "spending_limit_usd": limit}
     meta["arcade"] = arcade_totals(summaries, rows)
     meta["top_step"] = top_step(rows)
+    meta.update({
+        "run_id": run_id, "started_utc": started_utc,
+        "ended_utc": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+        "git": git_revision(), "python": platform.python_version(), "dependencies": dependency_versions(),
+        "config": config_fingerprint(), "services": services, "via": args.via, "games_run": games,
+        "calls_including_warmup": counts, "retries_including_warmup": retried,
+        "unknown_usage_calls": unknown_calls, "spent_usd_this_run": round(spent, 10),
+        "ledger_task": args.task, "ledger_spent_usd": spend_ledger.spent(args.task) if real else 0.0,
+        "failures": failures, "usage_source": "provider-returned usage only; blank = unknown",
+    })
     baseline = None
     if args.baseline and Path(args.baseline).exists():
         baseline = {"file": args.baseline, "summary": json.loads(Path(args.baseline).read_text(encoding="utf-8"))}
-    paths = write_report(rows, summaries, meta, args.reports_dir, baseline)
+    paths = list(write_report(rows, summaries, meta, run_folder, baseline, stem="cost_report"))
+    write_extra(run_folder, extras)
+    (run_folder / "meta.json").write_text(json.dumps(meta, indent=2) + "\n", encoding="utf-8")
+    paths += [run_folder / "calls_extra.csv", run_folder / "meta.json"]
+    if not args.run_only:
+        paths += list(write_report(rows, summaries, meta, args.reports_dir, baseline))
     for path in paths:
         print(f"Wrote {path}")
     if failures:

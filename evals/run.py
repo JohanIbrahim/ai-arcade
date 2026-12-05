@@ -41,6 +41,7 @@ for folder in (HERE, ROOT / "shared", ROOT / "harness", ROOT / "tests"):
 
 import httpx  # noqa: E402
 
+import spend_ledger  # noqa: E402
 from arcade import llm_settings, setting  # noqa: E402
 from graders import GRADERS  # noqa: E402
 
@@ -55,6 +56,8 @@ PANEL = ["fact_checker", "host", "rookie", "professor", "joker"]
 KITCHEN_DONE = ("served", "refused", "failed")
 DEFAULT_URLS = {"mystery": "http://127.0.0.1:8301", "kitchen": "http://127.0.0.1:8302", "quiz": "http://127.0.0.1:8303"}
 DEFAULT_PLAYER = "TQ-EVAL0001"
+# Real runs: generous pre-flight estimate per case repeat (calls, input tokens, output tokens per call).
+ESTIMATE_PER_CASE = {"mystery": (4, 400, 300), "kitchen": (7, 1500, 800), "quiz": (8, 400, 250)}
 
 
 # ---- cases ---------------------------------------------------------------------------
@@ -296,7 +299,26 @@ def parse_args(argv=None):
     parser.add_argument("--live", action="store_true", help="use services already running (MYSTERY_URL, ...)")
     parser.add_argument("--results-dir", default=str(RESULTS_DIR))
     parser.add_argument("--date", default=None)
+    parser.add_argument("--task", default="default",
+                        help="real runs: spend-ledger task shared with report.py (SPENDING_LIMIT_USD caps them together)")
     return parser.parse_args(argv)
+
+
+def prices():
+    return float(setting("PRICE_INPUT_PER_M", "0") or 0), float(setting("PRICE_OUTPUT_PER_M", "0") or 0)
+
+
+def case_estimate(game, repeats):
+    calls, tokens_in, tokens_out = ESTIMATE_PER_CASE[game]
+    price_in, price_out = prices()
+    return calls * repeats * (tokens_in * price_in + tokens_out * price_out) / 1_000_000
+
+
+def spending_limit():
+    try:
+        return float(setting("SPENDING_LIMIT_USD", "") or 0)
+    except ValueError:
+        return 0.0
 
 
 def main(argv=None):
@@ -312,15 +334,38 @@ def main(argv=None):
         os.environ["LLM_MODEL"] = "fake"
     provider = "fake" if args.model == "fake" else settings["LLM_PROVIDER"]
     model_name = "fake" if args.model == "fake" else settings["LLM_MODEL"]
+    run_id = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ") + "-evals"
+    if args.model == "real":
+        estimate = sum(case_estimate(game, repeats) * len(load_cases(game)) for game in games)
+        price_in, price_out = prices()
+        print(f"Real evals: price-based estimate ${estimate:.4f} (prices {price_in}/{price_out} USD per million "
+              f"input/output tokens); task '{args.task}' has ${spend_ledger.spent(args.task):.4f} spent so far.")
+        try:
+            spend_ledger.require(args.task, spending_limit(), estimate, "These evals")
+        except spend_ledger.LedgerFull as error:
+            print(f"Not started: {error}")
+            return 2
     output = {"date": args.date or datetime.now(timezone.utc).strftime("%Y-%m-%d"), "model": model_name,
-              "provider": provider, "mode": args.model, "thresholds": dict(THRESHOLDS)}
+              "provider": provider, "mode": args.model, "thresholds": dict(THRESHOLDS), "run_id": run_id}
     with Services(args.model, args.live, games) as services:
         if args.model == "fake":
             injected = os.environ.get("EVAL_FAKE_OVERRIDES", "")
             overrides = json.loads(injected) if injected else {}
+        stopped = None
         for game in games:
             results = []
+            if args.model == "real":
+                services.internal(game, "DELETE", "internal/calls")
             for case in load_cases(game):
+                if args.model == "real" and not stopped and not needs_fake(case):
+                    try:  # reserve this case's repeats before running them
+                        spend_ledger.require(args.task, spending_limit(), case_estimate(game, repeats), case["id"])
+                    except spend_ledger.LedgerFull as error:
+                        stopped = str(error)
+                if stopped:
+                    results.append({"id": case["id"], "kind": case["kind"], "passed": False,
+                                    "reasons": ["not run: spending limit reached"]})
+                    continue
                 if args.model == "real" and needs_fake(case):
                     results.append({"id": case["id"], "kind": case["kind"], "passed": None, "skipped": True,
                                     "reasons": ["needs the practice model (fault injection)"]})
@@ -330,6 +375,17 @@ def main(argv=None):
                 passed, reasons = run_case(game, case, repeats, services, args.model)
                 results.append({"id": case["id"], "kind": case["kind"], "passed": passed, "reasons": reasons})
             output[game] = score_game(game, results, repeats)
+            if args.model == "real":
+                reply = services.internal(game, "GET", "internal/calls")
+                calls = reply.json().get("calls", []) if reply.status_code == 200 else []
+                price_in, price_out = prices()
+                cost = spend_ledger.add(args.task, "evals/run.py", run_id, calls, price_in, price_out, note=game)
+                output[game]["model_calls"] = len(calls)
+                output[game]["unknown_usage_calls"] = sum(
+                    1 for call in calls if call.get("input_tokens") is None or call.get("output_tokens") is None)
+                output[game]["cost_usd"] = cost
+        if stopped:
+            output["stopped_early"] = stopped
     output["games"] = {game: {key: value for key, value in output[game].items() if key != "results"}
                        for game in games}
     output["overall_pass"] = all(output[game]["game_pass"] for game in games)

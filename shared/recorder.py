@@ -27,7 +27,10 @@ def _log_path():
 
 
 def record(game, step, started, input_tokens, output_tokens, model, outcome="ok", retries=0,
-           *, run=None, request_id=None, player_id=None, notify=True):
+           *, run=None, request_id=None, player_id=None, notify=True, details=None):
+    """input_tokens/output_tokens are the provider's own counts; None means the provider returned no usage
+    (unknown, never an estimate). details may add cached_input_tokens and reasoning_tokens (already included
+    in input_tokens and output_tokens respectively)."""
     ended = time.time()
     if run is None:
         run = current_run.get()
@@ -41,7 +44,11 @@ def record(game, step, started, input_tokens, output_tokens, model, outcome="ok"
         "input_tokens": input_tokens, "output_tokens": output_tokens,
         "model": model, "outcome": outcome, "retries": retries,
         "run": run, "request_id": request_id, "player_id": player_id,
+        "usage_known": input_tokens is not None and output_tokens is not None,
     }
+    for name in ("cached_input_tokens", "reasoning_tokens"):
+        value = (details or {}).get(name)
+        entry[name] = int(value) if value is not None else None
     with _lock:
         CALLS.append(entry)
         path = _log_path()

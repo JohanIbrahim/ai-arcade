@@ -147,13 +147,26 @@ async def forward_stream(game, path, method, player, body, request_id=None, run_
                              headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"})
 
 
-async def ping(game):
+async def probe(game):
+    """A game's own /health: whether it is up and which model provider it is really running (no secrets)."""
     try:
         async with client(HEALTH_TIMEOUT_SECONDS) as http:
             reply = await http.get(SERVICES[game].rstrip("/") + "/health")
-        return reply.status_code == 200
     except httpx.HTTPError:
-        return False
+        return {"available": False, "provider": None, "model": None}
+    if reply.status_code != 200:
+        return {"available": False, "provider": None, "model": None}
+    try:
+        body = reply.json()
+    except ValueError:
+        body = {}
+    provider = body.get("provider") if isinstance(body.get("provider"), str) else None
+    model = body.get("model") if isinstance(body.get("model"), str) else None
+    return {"available": True, "provider": provider, "model": model}
+
+
+async def ping(game):
+    return (await probe(game))["available"]
 
 
 async def purge_player(player_game_id):

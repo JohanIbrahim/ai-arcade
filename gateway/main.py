@@ -121,12 +121,18 @@ async def health(db: Session = Depends(get_db)):
         limiter = bool(limits.store.ping())
     except Exception:
         limiter = False
-    up = await asyncio.gather(*(proxy.ping(game) for game in results.GAMES))
-    games = {game: {"available": available} for game, available in zip(results.GAMES, up)}
+    probes = await asyncio.gather(*(proxy.probe(game) for game in results.GAMES))
+    up = [probe["available"] for probe in probes]
+    # Each game reports the provider it is really running, so the header label is checked at runtime.
+    games = {game: {"available": probe["available"], "provider": probe["provider"], "model": probe["model"],
+                    "practice": probe["provider"] == "fake" if probe["provider"] else None}
+             for game, probe in zip(results.GAMES, probes)}
+    running = {probe["provider"] for probe in probes if probe["provider"]}
     status = "ok" if database and limiter and all(up) else "degraded"
     return {"status": status, "service": "gateway", "database": database,
             "rate_limiter": {"backend": limits.store.name, "available": limiter}, "games": games,
-            "model": {"provider": llm_settings()["LLM_PROVIDER"], "practice": is_fake()},
+            "model": {"provider": llm_settings()["LLM_PROVIDER"], "practice": is_fake(),
+                      "games_provider": running.pop() if len(running) == 1 else ("mixed" if running else None)},
             "password_reset": password_reset_on()}
 
 

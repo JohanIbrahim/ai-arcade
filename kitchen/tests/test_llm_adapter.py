@@ -29,3 +29,27 @@ def test_real_llm_builds_without_network(monkeypatch):
     monkeypatch.setenv("LLM_BASE_URL", "http://127.0.0.1:9/v1")
     built = llm.get_llm()
     assert "gpt-4o-mini" in str(getattr(built, "model", ""))
+
+
+def test_crew_usage_unknown_when_provider_reports_none(monkeypatch):
+    import crew
+
+    monkeypatch.setenv("LLM_PROVIDER", "openai")
+    total = {}
+    crew.add_usage(total, {"input_tokens": 10, "output_tokens": 5})
+    assert crew.usage_of({}, total) == {"input_tokens": 10, "output_tokens": 5}
+    crew.add_usage(total, None)
+    assert crew.usage_of({}, total) == {"input_tokens": None, "output_tokens": None}
+    assert crew.usage_of({}, {}) == {"input_tokens": None, "output_tokens": None}
+
+
+def test_crew_usage_reads_provider_metrics():
+    import types
+
+    import crew
+
+    metrics = types.SimpleNamespace(successful_requests=2, prompt_tokens=900, completion_tokens=300,
+                                    cached_prompt_tokens=100, reasoning_tokens=50)
+    assert crew.crew_usage(types.SimpleNamespace(usage_metrics=metrics)) == {
+        "input_tokens": 900, "output_tokens": 300, "cached_input_tokens": 100, "reasoning_tokens": 50}
+    assert crew.crew_usage(types.SimpleNamespace(usage_metrics=None)) is None

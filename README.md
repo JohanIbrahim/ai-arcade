@@ -62,7 +62,7 @@ The first time, a small window asks which AI model to use:
 | Field | What to put |
 |---|---|
 | Model provider | OpenAI, Anthropic, Google Gemini, OpenRouter, Ollama (on this computer), another OpenAI-compatible server, or the practice model |
-| Model name | The model's own name without a prefix, for example `gpt-4o-mini`, `claude-3-5-haiku-latest`, `gemini-2.5-flash`, `llama3.2` |
+| Model name | The model's own name without a prefix, for example `gpt-6-luna`, `gemini-3.5-flash-lite`, `llama3.2` |
 | API key | Your key from that provider (hidden while you type). Not needed for Ollama or the practice model |
 | Base URL (optional) | Only for OpenRouter, Ollama or your own server, for example `http://127.0.0.1:11434` |
 | Forgot-password email (optional) | An email address and an **app password** (not your normal password) so "Forgot password" can send you a link. Leave it empty and the sign-in page says "Password reset is off" |
@@ -180,9 +180,47 @@ The full report is `reports/cost_report_2026-12-04.md`.
 
 ### Why these frameworks
 
-[STUDENT TO FILL: one paragraph in your own words on why LangGraph suits the mystery (a graph of turns with a
-pause before the accusation), why CrewAI suits the kitchen (roles that hand work to each other), and why ADK suits
-the quiz (several agents sharing a session, inspected with `adk web`). Say what you would choose differently.]
+**How each framework is used here** (technical summary, checked against the code):
+
+- **Midnight Mansion: LangChain + LangGraph.** The investigation is a `StateGraph` in `mystery/graph.py`
+  (`build_graph`). `route` sends each turn to one node: `interrogate`, `search_room`, `consult_files` or `confirm`.
+  The game state (questions used, notebook, clues) is saved after every turn by a `SqliteSaver` checkpointer
+  (`mystery/games.py`), so a game survives a restart. `confirm` pauses the graph with `interrupt(...)` until the
+  player answers "Are you sure?", and only then does `after_confirm` route to `judge`. `consult_files` retrieves
+  passages from the case files with a small keyword index (`mystery/case_search.py`, `search`). The model only
+  writes the suspects' replies and narration (LangChain `init_chat_model`, `mystery/llm.py`).
+  - *Tradeoff:* the graph and checkpointer add setup, but a pause before the accusation and resumable state come
+    built in instead of hand-written.
+- **Fridge Wars: CrewAI.** The kitchen has roles that hand work to each other: an inspector, a chef with a
+  nutritionist, and a critic (`kitchen/crew.py`, sequential `Crew`s). A CrewAI `Flow` (`kitchen/flow.py`,
+  `CookingFlow`) bounds them: `inspect_pantry` → `cook` → `check_and_judge` (a `@router`) → `serve_dish`,
+  `refuse_dish` or a redo, at most two redos. Each task returns a typed result that the next step reads.
+  - *Tradeoff:* role prompts and typed handoffs are easy to read, but each role is a separate model call, so a
+    redo costs a whole crew run.
+- **Quiz Showdown: Google ADK.** Each quiz role is its own `LlmAgent` with an output schema
+  (`quiz/quiz_agents/agent.py`). The question writer runs first (`quiz/engine.py`, `write_question`). The panel
+  (fact checker, host and three contestants) is one ADK `Workflow` that starts all five agents from `START` at
+  the same time and joins them (`panel`, `JoinNode`). Every panel agent gets a fresh session holding only the
+  public question (`include_contents="none"`), so none of them sees the answer key.
+  - *Tradeoff:* isolation and parallel panel calls are built in, but ADK reaches non-Google models through
+    LiteLLM, which is one more layer to configure.
+- **What code decides, not the models:** guilt and the question budget (`case.judge`, `MAX_QUESTIONS`); allergies,
+  the pass score and redos (`kitchen/rules.py`); points, the timer and rounds (`quiz/engine.py`); every daily and
+  per-game budget; sign-in and rate limits (gateway). Secrets never reach a prompt: only `case.judge` reads the
+  solution, and the quiz key is removed before the panel runs. Details and proofs are in `HARNESS.md`.
+
+**Draft for the student to personalize (not yet in the student's own words).** I chose LangGraph for the mystery
+because an interrogation is a loop of turns with one dangerous step, the accusation, that must pause for
+confirmation, and a graph with a checkpointer makes that pause and the saved state explicit. I chose CrewAI for the
+kitchen because the job is naturally split between people with different roles who pass a dish along, and a Flow
+let me cap the redos in code. I chose Google ADK for the quiz because several agents must answer the same question
+at the same time without seeing each other or the answer key, and ADK's workflow and session isolation do exactly
+that. If I did it again, I would [STUDENT TO FILL: what you would choose differently, and why].
+
+> **Pending (student):** replace the draft above with your own words. Three questions to answer:
+> 1. Which problem did you hit in one of the games that made its framework feel right (or wrong)?
+> 2. Which framework was the hardest to set up or debug, and what did you learn from it?
+> 3. If you started again, would you keep all three pairings? Which one would you change, and why?
 
 ---
 

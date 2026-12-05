@@ -53,7 +53,7 @@ You need one of these:
    | Field | Example |
    |---|---|
    | Model provider | `OpenAI` |
-   | Model name | `gpt-4o-mini` (the bare name, no `openai/` in front) |
+   | Model name | `gpt-6-luna` (the bare name, no `openai/` in front) |
    | API key | paste your key; it stays hidden |
    | Base URL | leave empty (needed only for Ollama, OpenRouter or your own server) |
    | Forgot-password email | optional: an email address and an **app password** |

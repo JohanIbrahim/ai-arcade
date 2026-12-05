@@ -55,11 +55,19 @@ def fake_prompt(system, user):
     return f"{system}\n\n{user}"
 
 
-def usage_of(message, prompt, reply):
+UNKNOWN_USAGE = {"input_tokens": None, "output_tokens": None}
+
+
+def usage_of(message):
+    """The provider's own token counts. LangChain's usage_metadata already normalises them: input_tokens
+    include cached input, output_tokens include reasoning (OpenAI) or thinking (Gemini). No usage returned
+    means unknown (None), never an estimate."""
     usage = getattr(message, "usage_metadata", None) or {}
     if usage.get("input_tokens") is None or usage.get("output_tokens") is None:
-        return fake_usage(prompt, reply)
-    return {"input_tokens": int(usage["input_tokens"]), "output_tokens": int(usage["output_tokens"])}
+        return dict(UNKNOWN_USAGE)
+    return {"input_tokens": int(usage["input_tokens"]), "output_tokens": int(usage["output_tokens"]),
+            "cached_input_tokens": (usage.get("input_token_details") or {}).get("cache_read"),
+            "reasoning_tokens": (usage.get("output_token_details") or {}).get("reasoning")}
 
 
 def text_of(message):
@@ -98,12 +106,12 @@ def stream(step, system, user):
                 if piece:
                     yield piece
             reply = text_of(full) if full is not None else ""
-            usage = usage_of(full, prompt, reply)
+            usage = usage_of(full)
     except Exception as error:
         outcome = "timeout" if isinstance(error, TimeoutError) else "error"
-        recorder.record(GAME, step, started, 0, 0, model, outcome=outcome)
+        recorder.record(GAME, step, started, None, None, model, outcome=outcome)
         tracing.model_span(GAME, step, prompt, "", started, outcome=outcome)
         raise ModelFailed(type(error).__name__) from error
-    recorder.record(GAME, step, started, usage["input_tokens"], usage["output_tokens"], model)
+    recorder.record(GAME, step, started, usage["input_tokens"], usage["output_tokens"], model, details=usage)
     tracing.model_span(GAME, step, prompt, reply, started, usage["input_tokens"], usage["output_tokens"])
     yield usage

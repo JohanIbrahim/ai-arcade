@@ -323,7 +323,7 @@ in angle brackets yourself, in Notepad. Never paste the finished file anywhere.
 
 ```text
 LLM_PROVIDER=openai
-LLM_MODEL=<the bare model name, for example gpt-4o-mini>
+LLM_MODEL=<the bare model name, for example gpt-6-luna>
 LLM_API_KEY=<your key from the provider's API keys page>
 PRICE_INPUT_PER_M=<US dollars per 1 million input tokens, from the provider's pricing page>
 PRICE_OUTPUT_PER_M=<US dollars per 1 million output tokens>

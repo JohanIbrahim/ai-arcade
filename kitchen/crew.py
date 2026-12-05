@@ -42,45 +42,74 @@ def task(worker, description, shape, context=None):
     return Task(**options)
 
 
-def usage_of(crew, counted):
+def crew_usage(crew):
+    """The provider's usage summed by CrewAI for one kickoff, or None when it reported none (unknown).
+    LiteLLM's prompt_tokens include cached input and completion_tokens include reasoning tokens."""
     metrics = getattr(crew, "usage_metrics", None)
-    if llm.is_fake() or metrics is None:
-        return counted
+    if metrics is None or not int(getattr(metrics, "successful_requests", 0) or 0):
+        return None
     return {"input_tokens": int(getattr(metrics, "prompt_tokens", 0) or 0),
-            "output_tokens": int(getattr(metrics, "completion_tokens", 0) or 0)}
+            "output_tokens": int(getattr(metrics, "completion_tokens", 0) or 0),
+            "cached_input_tokens": int(getattr(metrics, "cached_prompt_tokens", 0) or 0),
+            "reasoning_tokens": int(getattr(metrics, "reasoning_tokens", 0) or 0)}
+
+
+def add_usage(total, usage):
+    """Add one kickoff's usage to the step total; one unknown kickoff makes the whole step unknown."""
+    if usage is None or total.get("unknown"):
+        total["unknown"] = True
+        return
+    for name, value in usage.items():
+        total[name] = total.get(name, 0) + value
+
+
+def usage_of(fake_total, real_total):
+    if llm.is_fake():
+        return fake_total
+    if real_total.get("unknown") or "input_tokens" not in real_total:
+        return {"input_tokens": None, "output_tokens": None}
+    return real_total
+
+
+def known(usage):
+    return (usage["input_tokens"] or 0) + (usage["output_tokens"] or 0)
 
 
 def run(tasks, shapes, tries=2, step="crew"):
     started = time.time()
     total = {"input_tokens": 0, "output_tokens": 0}
+    real_total = {}
     token = llm.fake_usage_total.set(total)
     spend = budget.get()
     try:
         for attempt in range(tries):
             if spend is not None:
-                guard.require_budget(spend["steps"], spend["tokens"] + total["input_tokens"] + total["output_tokens"])
+                guard.require_budget(spend["steps"], spend["tokens"] + known(usage_of(total, real_total)))
                 spend["steps"] += 1
             crew = Crew(agents=[t.agent for t in tasks], tasks=tasks, process=Process.sequential, verbose=False)
+            results = None
             try:
                 guard.with_timeout(crew.kickoff, guard.MODEL_TIMEOUT_SECONDS)
                 results = [output_of(t, shape) for t, shape in zip(tasks, shapes)]
-                if all(isinstance(result, shape) for result, shape in zip(results, shapes)):
-                    usage = usage_of(crew, total)
-                    recorder.record(llm.GAME, step, started, usage["input_tokens"], usage["output_tokens"],
-                                    llm.model_name(), retries=attempt)
-                    if spend is not None:
-                        spend["tokens"] += usage["input_tokens"] + usage["output_tokens"]
-                    tracing.model_span(llm.GAME, step, "\n\n".join(t.description for t in tasks),
-                                       "\n".join(result.model_dump_json() for result in results), started,
-                                       usage["input_tokens"], usage["output_tokens"])
-                    return results
             except Exception:
-                pass
-        usage = usage_of(None, total)
+                results = None
+            if not llm.is_fake():
+                add_usage(real_total, crew_usage(crew))
+            if results and all(isinstance(result, shape) for result, shape in zip(results, shapes)):
+                usage = usage_of(total, real_total)
+                recorder.record(llm.GAME, step, started, usage["input_tokens"], usage["output_tokens"],
+                                llm.model_name(), retries=attempt, details=usage)
+                if spend is not None:
+                    spend["tokens"] += known(usage)
+                tracing.model_span(llm.GAME, step, "\n\n".join(t.description for t in tasks),
+                                   "\n".join(result.model_dump_json() for result in results), started,
+                                   usage["input_tokens"], usage["output_tokens"])
+                return results
+        usage = usage_of(total, real_total)
         if spend is not None:
-            spend["tokens"] += usage["input_tokens"] + usage["output_tokens"]
+            spend["tokens"] += known(usage)
         recorder.record(llm.GAME, step, started, usage["input_tokens"], usage["output_tokens"], llm.model_name(),
-                        outcome="error", retries=tries - 1)
+                        outcome="error", retries=tries - 1, details=usage)
         raise BadDish(f"The {step} step did not give a usable answer.")
     finally:
         llm.fake_usage_total.reset(token)

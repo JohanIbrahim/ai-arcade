@@ -14,6 +14,7 @@ import guard
 import logs
 import rules
 from arcade import game_db_path, report_result
+from llm import usage_tokens
 from models import Answer, FactCheck, HostLine, Question
 from quiz_agents.agent import CONTESTANTS, panel, question_writer
 
@@ -41,10 +42,9 @@ def new_spend():
 
 
 def tokens_of(event):
-    usage = getattr(event, "usage_metadata", None)
-    if usage is None:
-        return 0
-    return int(getattr(usage, "prompt_token_count", 0) or 0) + int(getattr(usage, "candidates_token_count", 0) or 0)
+    """Tokens for the per-game budget only; unknown usage counts as 0 here (the recorder keeps it unknown)."""
+    tokens_in, tokens_out, _ = usage_tokens(getattr(event, "usage_metadata", None))
+    return (tokens_in or 0) + (tokens_out or 0)
 
 
 async def run_agent(agent, state, runner=None, session_id=None, message="Begin.", spend=None):

@@ -43,6 +43,33 @@ def model_name():
     return llm_settings()["LLM_MODEL"]
 
 
+def native_gemini():
+    """True when ADK calls Gemini itself (no LiteLLM): its usage counts thinking apart from the answer."""
+    settings = llm_settings()
+    return (not is_fake() and settings["LLM_PROVIDER"].lower() in ("google", "gemini", "google_genai")
+            and not settings["LLM_BASE_URL"])
+
+
+def usage_tokens(usage):
+    """(input, output, details) from ADK usage_metadata; (None, None, {}) when the provider sent none.
+
+    Normalised so output always includes thinking/reasoning: Gemini's own API reports thoughts_token_count
+    apart from candidates_token_count (both are billed as output), while LiteLLM's completion_tokens already
+    include reasoning and thoughts_token_count is only a breakdown. Cached input is part of the input count.
+    """
+    if usage is None:
+        return None, None, {}
+    tokens_in = getattr(usage, "prompt_token_count", None)
+    tokens_out = getattr(usage, "candidates_token_count", None)
+    thoughts = getattr(usage, "thoughts_token_count", None)
+    details = {"cached_input_tokens": getattr(usage, "cached_content_token_count", None),
+               "reasoning_tokens": thoughts}
+    if tokens_in is None or tokens_out is None:
+        return None, None, details
+    tokens_out = int(tokens_out) + (int(thoughts or 0) if native_gemini() else 0)
+    return int(tokens_in), tokens_out, details
+
+
 def get_model(step="default"):
     settings = llm_settings()
     if is_fake():

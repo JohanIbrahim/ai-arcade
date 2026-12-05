@@ -31,3 +31,21 @@ def test_openai_compatible_base_url(monkeypatch):
     chat = llm.real_model()
     assert "openrouter.ai" in str(getattr(chat, "openai_api_base", "") or getattr(chat, "base_url", ""))
     llm.chat_model.cache_clear()
+
+
+def test_usage_missing_is_unknown_not_an_estimate():
+    import types
+
+    assert llm.usage_of(None) == {"input_tokens": None, "output_tokens": None}
+    assert llm.usage_of(types.SimpleNamespace(usage_metadata={"input_tokens": 5})) == {
+        "input_tokens": None, "output_tokens": None}
+
+
+def test_usage_keeps_cached_and_reasoning_breakdown():
+    import types
+
+    message = types.SimpleNamespace(usage_metadata={
+        "input_tokens": 300, "output_tokens": 120, "input_token_details": {"cache_read": 128},
+        "output_token_details": {"reasoning": 64}})
+    assert llm.usage_of(message) == {"input_tokens": 300, "output_tokens": 120, "cached_input_tokens": 128,
+                                     "reasoning_tokens": 64}

@@ -28,3 +28,31 @@ def test_google_without_base_url_uses_native_gemini(monkeypatch):
     monkeypatch.delenv("LLM_BASE_URL", raising=False)
     monkeypatch.delenv("GOOGLE_API_KEY", raising=False)
     assert llm.get_model("host") == "gemini-2.5-flash"
+
+
+def usage(**counts):
+    from google.genai import types
+
+    return types.GenerateContentResponseUsageMetadata(**counts)
+
+
+def test_usage_missing_is_unknown_not_zero():
+    assert llm.usage_tokens(None)[:2] == (None, None)
+    assert llm.usage_tokens(usage(prompt_token_count=12))[:2] == (None, None)
+
+
+def test_litellm_usage_already_includes_reasoning(monkeypatch):
+    monkeypatch.setenv("LLM_PROVIDER", "openai")
+    monkeypatch.delenv("LLM_BASE_URL", raising=False)
+    tokens_in, tokens_out, details = llm.usage_tokens(usage(prompt_token_count=100, candidates_token_count=60,
+                                                            thoughts_token_count=40, cached_content_token_count=20))
+    assert (tokens_in, tokens_out) == (100, 60)
+    assert details == {"cached_input_tokens": 20, "reasoning_tokens": 40}
+
+
+def test_native_gemini_adds_thinking_to_output(monkeypatch):
+    monkeypatch.setenv("LLM_PROVIDER", "google")
+    monkeypatch.delenv("LLM_BASE_URL", raising=False)
+    tokens_in, tokens_out, _ = llm.usage_tokens(usage(prompt_token_count=100, candidates_token_count=60,
+                                                      thoughts_token_count=40))
+    assert (tokens_in, tokens_out) == (100, 100)

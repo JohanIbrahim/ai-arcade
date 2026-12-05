@@ -15,12 +15,14 @@ from pathlib import Path
 FILE_NAME = "player_settings.json"
 WINDOWS = os.name == "nt"
 
-# provider: (label, needs a key, default base URL, example model)
+# provider: (label, needs a key, default base URL, example model). Examples checked 2026-12-05: gpt-6-luna in
+# OpenAI's model list (API) and pricing page; gemini-3.5-flash-lite on Google's Gemini API models page (GA,
+# not yet called from here: no Gemini key); older names such as gpt-4o-mini or gemini-2.5-* are retired.
 PROVIDERS = {
-    "openai": ("OpenAI", True, "", "gpt-4o-mini"),
-    "anthropic": ("Anthropic", True, "", "claude-3-5-haiku-latest"),
-    "google": ("Google Gemini", True, "", "gemini-2.5-flash"),
-    "openrouter": ("OpenRouter", True, "https://openrouter.ai/api/v1", "openai/gpt-4o-mini"),
+    "openai": ("OpenAI", True, "", "gpt-6-luna"),
+    "anthropic": ("Anthropic", True, "", "claude-haiku-5-5"),
+    "google": ("Google Gemini", True, "", "gemini-3.5-flash-lite"),
+    "openrouter": ("OpenRouter", True, "https://openrouter.ai/api/v1", "openai/gpt-6-luna"),
     "ollama": ("Ollama (on this computer)", False, "http://127.0.0.1:11434", "llama3.2"),
     "custom": ("Other OpenAI-compatible server", False, "", "my-model"),
     "fake": ("Practice model (offline, free)", False, "", "fake"),

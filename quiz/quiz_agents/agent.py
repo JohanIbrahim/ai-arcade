@@ -13,7 +13,7 @@ from google.genai import types
 
 import recorder
 import tracing
-from llm import GAME, get_model, model_name, request_text
+from llm import GAME, get_model, model_name, request_text, usage_tokens
 from models import Answer, FactCheck, HostLine, Question
 
 CONTESTANTS = {
@@ -40,19 +40,15 @@ def before_model(callback_context, llm_request):
 
 def after_model(callback_context, llm_response):
     started = _started.pop((callback_context.invocation_id, callback_context.agent_name), time.time())
-    usage = getattr(llm_response, "usage_metadata", None)
+    tokens_in, tokens_out, details = usage_tokens(getattr(llm_response, "usage_metadata", None))
     error = getattr(llm_response, "error_code", None)
-    recorder.record(GAME, callback_context.agent_name, started,
-                    int(getattr(usage, "prompt_token_count", 0) or 0) if usage else 0,
-                    int(getattr(usage, "candidates_token_count", 0) or 0) if usage else 0,
-                    model_name(), outcome="error" if error else "ok")
+    recorder.record(GAME, callback_context.agent_name, started, tokens_in, tokens_out,
+                    model_name(), outcome="error" if error else "ok", details=details)
     prompt = _prompts.pop((callback_context.invocation_id, callback_context.agent_name), "")
     content = getattr(llm_response, "content", None)
     reply = " ".join(part.text for part in (content.parts or []) if getattr(part, "text", None)) if content else ""
     tracing.model_span(GAME, callback_context.agent_name, prompt, reply, started,
-                       int(getattr(usage, "prompt_token_count", 0) or 0) if usage else 0,
-                       int(getattr(usage, "candidates_token_count", 0) or 0) if usage else 0,
-                       outcome="error" if error else "ok")
+                       tokens_in, tokens_out, outcome="error" if error else "ok")
     return None
 
 

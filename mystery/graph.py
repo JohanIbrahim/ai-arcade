@@ -30,11 +30,12 @@ def say(who, text):
 
 
 def spent(state, usage):
-    return state.get("tokens_used", 0) + usage["input_tokens"] + usage["output_tokens"]
+    return state.get("tokens_used", 0) + tokens_of(usage)
 
 
 def tokens_of(usage):
-    return usage["input_tokens"] + usage["output_tokens"] if usage else 0
+    # Unknown usage (None) counts as 0 here: this only feeds the per-game token budget.
+    return (usage["input_tokens"] or 0) + (usage["output_tokens"] or 0) if usage else 0
 
 
 def ask_checked(state, step, system, user, tries=2):

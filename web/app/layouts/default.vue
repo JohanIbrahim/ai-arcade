@@ -7,9 +7,13 @@ const route = useRoute()
 const playing = computed(() => /^\/games\/(mystery|kitchen|quiz)\/?$/.test(route.path))
 const status = computed(() => {
   if (!health.value) return { text: 'checking', kind: '' }
-  const model = health.value.model?.provider
+  // games_provider is what the game services report they are really running (checked on every health call).
+  const model = health.value.model?.games_provider ?? health.value.model?.provider
   const practice = model === 'fake'
-  if (health.value.status === 'ok') return { text: practice ? 'practice model' : `model: ${model ?? 'online'}`, kind: 'good' }
+  if (health.value.status === 'ok') {
+    if (model === 'mixed') return { text: 'model: mixed', kind: 'bad' }
+    return { text: practice ? 'Practice model' : `Real model: ${model ?? 'online'}`, kind: 'good' }
+  }
   if (health.value.status === 'degraded') return { text: 'some games offline', kind: 'bad' }
   return { text: 'server offline', kind: 'bad' }
 })
