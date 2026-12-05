@@ -166,12 +166,15 @@ def price(input_tokens, output_tokens):
 
 def log_model_call(entry):
     """Write the model_call line for one recorder entry."""
-    tokens_in, tokens_out = int(entry.get("input_tokens") or 0), int(entry.get("output_tokens") or 0)
+    # Usage the provider did not return stays unknown (null), never 0, and so does its cost.
+    tokens_in, tokens_out = entry.get("input_tokens"), entry.get("output_tokens")
+    known = tokens_in is not None and tokens_out is not None
     level = "INFO" if entry.get("outcome") == "ok" else "ERROR"
     return log_event(level, "model_call", entry.get("request_id"), game=entry.get("game"), step=entry.get("step"),
-                     model=entry.get("model"), input_tokens=tokens_in, output_tokens=tokens_out,
+                     model=entry.get("model"), input_tokens=int(tokens_in) if tokens_in is not None else None,
+                     output_tokens=int(tokens_out) if tokens_out is not None else None,
                      latency_ms=int(round(float(entry.get("seconds") or 0) * 1000)),
-                     cost_usd=price(tokens_in, tokens_out), outcome=entry.get("outcome"),
+                     cost_usd=price(int(tokens_in), int(tokens_out)) if known else None, outcome=entry.get("outcome"),
                      retries=entry.get("retries", 0), run=entry.get("run"), player_id=entry.get("player_id"))
 
 

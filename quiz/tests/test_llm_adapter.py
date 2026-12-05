@@ -21,6 +21,15 @@ def test_litellm_model_string(monkeypatch, provider, model, expected):
     assert llm.get_model("host").model == expected
 
 
+def test_litellm_asks_for_no_hidden_reasoning(monkeypatch):
+    monkeypatch.setenv("LLM_PROVIDER", "openai")
+    monkeypatch.setenv("LLM_MODEL", "gpt-6-luna")
+    monkeypatch.setenv("LLM_API_KEY", "not-a-real-key")
+    model = llm.get_model("host")
+    assert model._additional_args["reasoning_effort"] == "none"
+    assert model._additional_args["drop_params"] is True
+
+
 def test_google_without_base_url_uses_native_gemini(monkeypatch):
     monkeypatch.setenv("LLM_PROVIDER", "google")
     monkeypatch.setenv("LLM_MODEL", "gemini-2.5-flash")

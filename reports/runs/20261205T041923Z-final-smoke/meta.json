@@ -1,0 +1,107 @@
+{
+  "price_input_per_m": 0.1,
+  "price_output_per_m": 0.5,
+  "provider": "openai",
+  "model": "gpt-6-luna",
+  "date": "2026-12-05",
+  "percentile_method": "nearest-rank",
+  "runs_per_game": 1,
+  "warmup_runs": 0,
+  "stopped_early": false,
+  "spending_limit_usd": 5.0,
+  "arcade": {
+    "calls_avg": 12.666667,
+    "cost_game_avg": 0.0006037667,
+    "cost_per_100_games": 0.06037667,
+    "cost_per_1000_games": 0.60376667,
+    "error_rate": 0.0
+  },
+  "top_step": {
+    "game": "kitchen",
+    "step": "cook",
+    "cost_usd": 0.0003248,
+    "share": 0.179319,
+    "tokens": 1516,
+    "token_share": 0.1525
+  },
+  "run_id": "20261205T041923Z-final-smoke",
+  "started_utc": "2026-12-05T04:19:23+00:00",
+  "ended_utc": "2026-12-05T04:20:13+00:00",
+  "git": {
+    "commit": "a192a3edbadd64a6d0cad2e9cba99cd31c5d682d",
+    "dirty": false
+  },
+  "python": "3.12.6",
+  "dependencies": {
+    "mystery": {
+      "langchain": "1.5.2",
+      "langchain-core": "1.9.0",
+      "langgraph": "1.2.25",
+      "langchain-openai": "1.8.6",
+      "langchain-google-genai": "4.5.4",
+      "python": "3.12.6"
+    },
+    "kitchen": {
+      "crewai": "1.15.49",
+      "litellm": null,
+      "openai": "2.54.0",
+      "python": "3.12.6"
+    },
+    "quiz": {
+      "google-adk": "2.16.0",
+      "google-genai": "3.7.0",
+      "litellm": "1.112.1",
+      "openai": "3.63.0",
+      "python": "3.12.6"
+    }
+  },
+  "config": {
+    "sha256_16": "030f00eeed5a3360",
+    "fields": {
+      "provider": "openai",
+      "model": "gpt-6-luna",
+      "base_url_set": false,
+      "api_key_set": true,
+      "max_retries": "2",
+      "timeout_s": "30",
+      "price_input_per_m": 0.1,
+      "price_output_per_m": 0.5
+    }
+  },
+  "services": {
+    "mystery": {
+      "provider": "openai",
+      "model": "gpt-6-luna"
+    },
+    "kitchen": {
+      "provider": "openai",
+      "model": "gpt-6-luna"
+    },
+    "quiz": {
+      "provider": "openai",
+      "model": "gpt-6-luna"
+    }
+  },
+  "via": "direct",
+  "games_run": [
+    "mystery",
+    "kitchen",
+    "quiz"
+  ],
+  "calls_including_warmup": {
+    "mystery": 5,
+    "kitchen": 3,
+    "quiz": 30
+  },
+  "retries_including_warmup": 0,
+  "unknown_usage_calls": {
+    "mystery": 0,
+    "kitchen": 0,
+    "quiz": 0
+  },
+  "spent_usd_this_run": 0.0018113,
+  "ledger_task": "130e",
+  "ledger_spent_usd": 0.259886,
+  "failures": [],
+  "usage_source": "provider-returned usage only; blank = unknown"
+}
