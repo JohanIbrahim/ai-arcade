@@ -31,6 +31,24 @@ def test_real_llm_builds_without_network(monkeypatch):
     assert "gpt-4o-mini" in str(getattr(built, "model", ""))
 
 
+@pytest.mark.parametrize("provider,model,base_url", [
+    ("openai", "gpt-6-luna", ""),
+    ("anthropic", "claude-haiku-5-5", ""),
+    ("google", "gemini-3.5-flash-lite", ""),
+    ("openrouter", "openai/gpt-6-luna", "https://openrouter.ai/api/v1"),
+    ("ollama", "llama3.2", "http://127.0.0.1:11434"),
+    ("custom", "my-model", "http://127.0.0.1:9/v1"),
+])
+def test_every_settings_provider_builds_a_client(monkeypatch, provider, model, base_url):
+    # CrewAI loads Anthropic and Gemini through optional packages; without them a real game failed at once with
+    # ImportError. Every provider in the Player's settings window must at least build (no network call here).
+    monkeypatch.setenv("LLM_PROVIDER", provider)
+    monkeypatch.setenv("LLM_MODEL", model)
+    monkeypatch.setenv("LLM_API_KEY", "not-a-real-key")
+    monkeypatch.setenv("LLM_BASE_URL", base_url)
+    assert model in str(getattr(llm.get_llm(), "model", ""))
+
+
 def test_crew_usage_unknown_when_provider_reports_none(monkeypatch):
     import crew
 
