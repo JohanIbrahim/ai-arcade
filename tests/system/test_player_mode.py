@@ -333,3 +333,14 @@ def test_dry_run_lists_the_installer_step_on_windows(tmp_path, capsys):
         assert "AI-Arcade-Setup-2.3.4.exe" in out
     build_player.main(["--dry-run", "--skip-web-build", "--no-installer", "--dist", str(tmp_path)])
     assert "AI-Arcade-Setup" not in capsys.readouterr().out
+
+
+def test_rebuild_can_remove_a_read_only_folder(tmp_path):
+    # Copied data folders keep a read-only flag; Windows then refuses to delete them and a rebuild stopped part-way.
+    folder = tmp_path / "bundle" / "app" / "mystery" / "data" / "case_files"
+    folder.mkdir(parents=True)
+    (folder / "file.txt").write_text("x", encoding="utf-8")
+    os.chmod(folder / "file.txt", 0o444)
+    os.chmod(folder, 0o555)
+    build_player.remove_tree(tmp_path / "bundle")
+    assert not (tmp_path / "bundle").exists()

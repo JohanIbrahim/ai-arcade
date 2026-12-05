@@ -28,6 +28,7 @@ import os
 import platform
 import re
 import shutil
+import stat
 import subprocess
 import sys
 import tarfile
@@ -286,10 +287,21 @@ def archive(out):
     return target
 
 
+def _clear_read_only(function, path, _error):
+    """rmtree helper: Windows refuses to delete a read-only file or folder (copied folders keep the flag)."""
+    os.chmod(path, stat.S_IWRITE)
+    function(path)
+
+
+def remove_tree(path):
+    shutil.rmtree(path, onexc=_clear_read_only) if sys.version_info >= (3, 12) else \
+        shutil.rmtree(path, onerror=_clear_read_only)
+
+
 def build(args, out):
     runtime = Path(args.python_runtime) if args.python_runtime else Path(sys.base_prefix)
     if out.exists():
-        shutil.rmtree(out)
+        remove_tree(out)
     (out / "app").mkdir(parents=True)
     if not args.skip_web_build:
         nuxi = ROOT / "web" / "node_modules" / "@nuxt" / "cli" / "bin" / "nuxi.mjs"
@@ -316,7 +328,7 @@ def build(args, out):
         if not run([python, "-m", "pip", "install", "--quiet", "--no-warn-script-location", "--target",
                     out / "app" / service / "_deps", "-r", requirements_for_player(service, scratch)]):
             return f"installing {service} packages failed"
-    shutil.rmtree(scratch)
+    remove_tree(scratch)
     copy_web_output(ROOT / "web" / ".output", out / "app" / "web" / ".output")
     (out / "app" / "launcher").mkdir()
     for name in LAUNCHER_FILES:

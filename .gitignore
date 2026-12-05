@@ -39,3 +39,6 @@ reports/raw/
 *.log
 .arcade_pids.json
 *.crt
+
+# Claude Code sessions and their git worktrees (local tooling, never published)
+.claude/
