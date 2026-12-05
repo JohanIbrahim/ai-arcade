@@ -1,0 +1,106 @@
+{
+  "run_id": "20261205-ui-openai-gpt-6-luna",
+  "game": "mystery",
+  "saved_at": "2026-12-05T02:29:55+00:00",
+  "service_health": {
+    "provider": "openai",
+    "model": "gpt-6-luna"
+  },
+  "settings": {
+    "provider": "openai",
+    "model": "gpt-6-luna"
+  },
+  "prices_per_million": {
+    "input": 0.1,
+    "output": 0.5
+  },
+  "cost_usd": 0.0003683,
+  "calls": 5,
+  "unknown_usage_calls": 0,
+  "retries": 0,
+  "input_tokens": 1063,
+  "output_tokens": 524,
+  "latency_s_total": 12.395,
+  "rows": [
+    {
+      "step": "suspect",
+      "input_tokens": 222,
+      "output_tokens": 96,
+      "cached_input_tokens": 0,
+      "reasoning_tokens": 59,
+      "usage_known": true,
+      "model": "gpt-6-luna",
+      "outcome": "ok",
+      "retries": 0,
+      "request_id": "req_3856950374f4",
+      "player_id": "TQ-JWVNL6GN",
+      "started_at": "2026-12-05T02:27:20.319+00:00",
+      "ended_at": "2026-12-05T02:27:25.193+00:00",
+      "latency_s": 4.873
+    },
+    {
+      "step": "suspect",
+      "input_tokens": 277,
+      "output_tokens": 38,
+      "cached_input_tokens": 0,
+      "reasoning_tokens": 0,
+      "usage_known": true,
+      "model": "gpt-6-luna",
+      "outcome": "ok",
+      "retries": 0,
+      "request_id": "req_ffe30bd8ec3c",
+      "player_id": "TQ-JWVNL6GN",
+      "started_at": "2026-12-05T02:28:05.821+00:00",
+      "ended_at": "2026-12-05T02:28:06.993+00:00",
+      "latency_s": 1.172
+    },
+    {
+      "step": "suspect",
+      "input_tokens": 330,
+      "output_tokens": 93,
+      "cached_input_tokens": 0,
+      "reasoning_tokens": 49,
+      "usage_known": true,
+      "model": "gpt-6-luna",
+      "outcome": "ok",
+      "retries": 0,
+      "request_id": "req_627579d4eab7",
+      "player_id": "TQ-JWVNL6GN",
+      "started_at": "2026-12-05T02:28:23.933+00:00",
+      "ended_at": "2026-12-05T02:28:26.070+00:00",
+      "latency_s": 2.138
+    },
+    {
+      "step": "atmosphere",
+      "input_tokens": 48,
+      "output_tokens": 131,
+      "cached_input_tokens": 0,
+      "reasoning_tokens": 93,
+      "usage_known": true,
+      "model": "gpt-6-luna",
+      "outcome": "ok",
+      "retries": 0,
+      "request_id": "req_079a939bacc0",
+      "player_id": "TQ-JWVNL6GN",
+      "started_at": "2026-12-05T02:28:38.881+00:00",
+      "ended_at": "2026-12-05T02:28:41.261+00:00",
+      "latency_s": 2.379
+    },
+    {
+      "step": "consult",
+      "input_tokens": 186,
+      "output_tokens": 166,
+      "cached_input_tokens": 0,
+      "reasoning_tokens": 115,
+      "usage_known": true,
+      "model": "gpt-6-luna",
+      "outcome": "ok",
+      "retries": 0,
+      "request_id": "req_c97a4e778ddc",
+      "player_id": "TQ-JWVNL6GN",
+      "started_at": "2026-12-05T02:29:00.114+00:00",
+      "ended_at": "2026-12-05T02:29:01.947+00:00",
+      "latency_s": 1.833
+    }
+  ]
+}
