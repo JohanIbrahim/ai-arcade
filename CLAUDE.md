@@ -37,7 +37,7 @@ evals/ cases/ graders.py run.py results/
 tests/ shared/ system/ attacks/ helpers/
 scripts/ setup.py start.py stop.py tidy_env.py api_docs.py ask_fake.py check_settings.py adk_web.py run_attacks.py scan_secrets.py selfcheck.py build_player.py
 docker/ make_secrets.py entrypoint.sh
-docs/ spec/ NOTES/ attacks/ screenshots/ DECISIONS.md PLAN.md
+docs/ spec/ NOTES/ attacks/ screenshots/ DECISIONS.md
 reference/ (git-ignored)
 Root files: report.py arcade.json docker-compose.yml Caddyfile README.md DEVELOPING.md ARCHITECTURE.md HARNESS.md SECURITY.md PRODUCTION.md .env.example .gitignore
 
