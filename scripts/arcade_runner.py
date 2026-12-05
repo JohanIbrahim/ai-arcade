@@ -28,6 +28,8 @@ WEB_URL = f"http://localhost:{PORTS['web']}"
 NUXI = ROOT / "web" / "node_modules" / "@nuxt" / "cli" / "bin" / "nuxi.mjs"
 WEB_SERVER = ROOT / "web" / ".output" / "server" / "index.mjs"
 SECRET_NAMES = ("JWT_SECRET", "INTERNAL_SECRET")
+NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)  # Windows: start a console program without a window
+STILL_ACTIVE = 259
 
 
 def venv_python(folder):
@@ -186,11 +188,12 @@ def launch(env, log_dir, web="built", detach=True, layout=None):
     log_dir.mkdir(parents=True, exist_ok=True)
     pids = {}
     flags = {}
-    if detach:
-        if WINDOWS:
-            flags["creationflags"] = subprocess.CREATE_NEW_PROCESS_GROUP | getattr(subprocess, "CREATE_NO_WINDOW", 0)
-        else:
-            flags["start_new_session"] = True
+    if WINDOWS:
+        # Always without a console window: the Player launcher runs under pythonw.exe (no console), and Windows
+        # would otherwise open a terminal window or tab for every python.exe and node.exe it starts.
+        flags["creationflags"] = NO_WINDOW | (subprocess.CREATE_NEW_PROCESS_GROUP if detach else 0)
+    elif detach:
+        flags["start_new_session"] = True
     for name, command, folder in commands(web, layout):
         child_env = web_env(env) if name == "web" else dict(env, SERVICE_NAME=name, PYTHONPATH=layout.pythonpath(name))
         if layout.bundle:
@@ -248,10 +251,33 @@ def load_pids():
         return {}
 
 
+def _kernel32():
+    import ctypes
+    from ctypes import wintypes
+
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel32.OpenProcess.restype = wintypes.HANDLE
+    kernel32.OpenProcess.argtypes = (wintypes.DWORD, wintypes.BOOL, wintypes.DWORD)
+    kernel32.GetExitCodeProcess.argtypes = (wintypes.HANDLE, ctypes.POINTER(wintypes.DWORD))
+    kernel32.QueryFullProcessImageNameW.argtypes = (wintypes.HANDLE, wintypes.DWORD, wintypes.LPWSTR,
+                                                    ctypes.POINTER(wintypes.DWORD))
+    kernel32.CloseHandle.argtypes = (wintypes.HANDLE,)
+    return ctypes, wintypes, kernel32
+
+
 def pid_alive(pid):
+    """Is the process still running? On Windows this asks the system directly: running `tasklist` from the
+    windowless Player launcher opened a terminal tab on every check."""
     if WINDOWS:
-        found = subprocess.run(["tasklist", "/FI", f"PID eq {pid}", "/NH"], capture_output=True, text=True)
-        return str(pid) in found.stdout
+        ctypes, wintypes, kernel32 = _kernel32()
+        handle = kernel32.OpenProcess(0x1000, False, int(pid))  # PROCESS_QUERY_LIMITED_INFORMATION
+        if not handle:
+            return ctypes.get_last_error() == 5  # access denied: it exists but belongs to someone else
+        try:
+            code = wintypes.DWORD()
+            return bool(kernel32.GetExitCodeProcess(handle, ctypes.byref(code))) and code.value == STILL_ACTIVE
+        finally:
+            kernel32.CloseHandle(handle)
     try:
         os.kill(pid, 0)
         return True
@@ -259,16 +285,37 @@ def pid_alive(pid):
         return False
 
 
+def process_path(pid):
+    """The program file a running process was started from, or None."""
+    if WINDOWS:
+        ctypes, wintypes, kernel32 = _kernel32()
+        handle = kernel32.OpenProcess(0x1000, False, int(pid))
+        if not handle:
+            return None
+        try:
+            size = wintypes.DWORD(32768)
+            buffer = ctypes.create_unicode_buffer(size.value)
+            if not kernel32.QueryFullProcessImageNameW(handle, 0, buffer, ctypes.byref(size)):
+                return None
+            return Path(buffer.value)
+        finally:
+            kernel32.CloseHandle(handle)
+    try:
+        return Path(os.readlink(f"/proc/{int(pid)}/exe"))
+    except OSError:
+        return None
+
+
 def stop_pid(pid, grace=8):
     if not pid_alive(pid):
         return False
     if WINDOWS:
-        subprocess.run(["taskkill", "/PID", str(pid), "/T"], capture_output=True)
+        subprocess.run(["taskkill", "/PID", str(pid), "/T"], capture_output=True, creationflags=NO_WINDOW)
         deadline = time.time() + grace
         while time.time() < deadline and pid_alive(pid):
             time.sleep(0.3)
         if pid_alive(pid):
-            subprocess.run(["taskkill", "/PID", str(pid), "/T", "/F"], capture_output=True)
+            subprocess.run(["taskkill", "/PID", str(pid), "/T", "/F"], capture_output=True, creationflags=NO_WINDOW)
         return True
     try:
         os.killpg(pid, signal.SIGTERM)

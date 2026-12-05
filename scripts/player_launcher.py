@@ -13,6 +13,7 @@ reinstalling the app keeps them.
 """
 import argparse
 import getpass
+import json
 import os
 import sys
 import threading
@@ -27,6 +28,7 @@ import player_settings  # noqa: E402
 
 TITLE = "AI Arcade"
 URL = runner.WEB_URL
+RUNNING_FILE = "running.json"  # the PIDs of this run, in the data folder, so a later start can tidy up
 
 
 class Arcade:
@@ -39,11 +41,13 @@ class Arcade:
 
     def start(self, settings):
         env = runner.service_env("player", self.data_dir, player_settings.as_env(settings))
+        self.stop_leftovers()
         busy = [name for name, port in runner.PORTS.items() if runner.port_in_use(port)]
         if busy:
             raise RuntimeError("Another program is using the arcade's ports (" + ", ".join(busy) +
                                "). Is AI Arcade already open?")
         self.pids = runner.launch(env, self.data_dir / "logs", web="built", detach=False, layout=self.layout)
+        (self.data_dir / RUNNING_FILE).write_text(json.dumps(self.pids), encoding="utf-8")
         state = runner.wait_healthy(180, alive=self.alive)
         if not runner.all_healthy(state):
             self.stop()
@@ -57,6 +61,31 @@ class Arcade:
         if self.pids:
             runner.stop_pids(self.pids)
         self.pids = {}
+        (self.data_dir / RUNNING_FILE).unlink(missing_ok=True)
+
+    def stop_leftovers(self):
+        """A run that did not close cleanly (a crash, or Windows signing out) can leave servers holding the ports.
+        Stop them, but only processes still running this install's own Python or node."""
+        path = self.data_dir / RUNNING_FILE
+        try:
+            old = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return []
+        ours = {self._real(self.layout.python(name)) for name in runner.PYTHON_SERVICES}
+        ours.add(self._real(self.layout.node()))
+        left = {}
+        for name, pid in old.items():
+            program = runner.process_path(pid)
+            if program is not None and self._real(program) in ours:
+                left[name] = pid
+        if left:
+            runner.stop_pids(left)
+        path.unlink(missing_ok=True)
+        return sorted(left)
+
+    @staticmethod
+    def _real(path):
+        return os.path.normcase(str(Path(path).resolve()))
 
 
 # ---- terminal mode -----------------------------------------------------------------------------------------

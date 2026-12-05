@@ -344,3 +344,78 @@ def test_rebuild_can_remove_a_read_only_folder(tmp_path):
     os.chmod(folder, 0o555)
     build_player.remove_tree(tmp_path / "bundle")
     assert not (tmp_path / "bundle").exists()
+
+
+# ---- the installed launcher: no console windows, and leftovers from a crashed run are tidied ---------------
+
+def test_launch_never_opens_a_console_window_on_windows(monkeypatch, tmp_path):
+    # The Player launcher runs under pythonw.exe; a child started without CREATE_NO_WINDOW got its own terminal.
+    seen = []
+
+    class FakeProcess:
+        pid = 4242
+
+    def fake_popen(command, **kwargs):
+        seen.append(kwargs)
+        return FakeProcess()
+
+    monkeypatch.setattr(arcade_runner, "WINDOWS", True)
+    monkeypatch.setattr(arcade_runner, "NO_WINDOW", 0x08000000)
+    monkeypatch.setattr(arcade_runner.subprocess, "Popen", fake_popen)
+    monkeypatch.setattr(arcade_runner.subprocess, "CREATE_NEW_PROCESS_GROUP", 0x200, raising=False)
+    for detach in (False, True):
+        seen.clear()
+        arcade_runner.launch({}, tmp_path / "logs", detach=detach)
+        assert len(seen) == 5 and all(kwargs["creationflags"] & 0x08000000 for kwargs in seen)
+
+
+def test_pid_alive_runs_no_other_program(monkeypatch):
+    # It used to run `tasklist` every second, which opened a terminal tab each time from the windowless launcher.
+    child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(30)"])
+    try:
+        def refuse(*args, **kwargs):
+            raise AssertionError("pid_alive must not start a program")
+        monkeypatch.setattr(arcade_runner.subprocess, "run", refuse)
+        monkeypatch.setattr(arcade_runner.subprocess, "Popen", refuse)
+        assert arcade_runner.pid_alive(os.getpid()) is True
+        assert arcade_runner.pid_alive(child.pid) is True
+        assert arcade_runner.process_path(child.pid) is not None
+    finally:
+        child.kill()
+        child.wait()
+    assert arcade_runner.pid_alive(child.pid) is False
+
+
+def _sleeper():
+    return subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])
+
+
+def test_a_new_start_stops_servers_left_by_a_crashed_run(tmp_path):
+    import player_launcher
+
+    child = _sleeper()
+    try:
+        layout = arcade_runner.Layout(tmp_path, {"python": sys.executable, "node": sys.executable, "app": "app"})
+        arcade = player_launcher.Arcade(tmp_path, layout=layout)
+        (tmp_path / player_launcher.RUNNING_FILE).write_text(json.dumps({"gateway": child.pid}))
+        assert arcade.stop_leftovers() == ["gateway"]
+        child.wait(timeout=20)
+        assert not (tmp_path / player_launcher.RUNNING_FILE).exists()
+    finally:
+        child.kill()
+
+
+def test_leftover_tidy_up_never_stops_another_program(tmp_path):
+    import player_launcher
+
+    child = _sleeper()
+    try:
+        other = tmp_path / "runtime" / "python" / "python.exe"
+        layout = arcade_runner.Layout(tmp_path, {"python": str(other), "node": str(other), "app": "app"})
+        arcade = player_launcher.Arcade(tmp_path, layout=layout)
+        (tmp_path / player_launcher.RUNNING_FILE).write_text(json.dumps({"gateway": child.pid}))
+        assert arcade.stop_leftovers() == []
+        assert child.poll() is None
+    finally:
+        child.kill()
+        child.wait()
