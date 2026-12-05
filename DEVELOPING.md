@@ -113,7 +113,7 @@ scans the built client for private game data. There is no TypeScript type check 
 
 ### 3D notes
 
-Rules: `docs/3D_UPGRADE_RULES.md`; progress and results: `docs/3D_PROGRESS.md`, `docs/3D_ACCEPTANCE.md`. Scenes are
+Rules: `docs/3D_UPGRADE_RULES.md`; results: `docs/3D_ACCEPTANCE.md`. Scenes are
 procedural three.js code in `web/app/scene/` (assets: `docs/3D_ASSETS.md`), loaded lazily by
 `components/GameScene.client.vue` inside the shared `components/GameShell.vue`. Use the practice model
 (`python scripts/start.py --practice`). Test hooks on a game page: `?gfx=fail` (start fails), `?gfx=stall` (start

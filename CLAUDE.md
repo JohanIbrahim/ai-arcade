@@ -88,6 +88,6 @@ Setup: python scripts/setup.py. Start: python scripts/start.py. Stop: python scr
 Service tests: cd <service> then .venv python -m pytest. Shared tests: root .venv python -m pytest tests/shared.
 
 ## 3D upgrade (Prompts 17-26)
-Rules for all 3D work: docs/3D_UPGRADE_RULES.md. Plan: docs/3D_UPGRADE_PLAN.md. Progress: docs/3D_PROGRESS.md.
+Rules for all 3D work: docs/3D_UPGRADE_RULES.md. Results: docs/3D_ACCEPTANCE.md.
 Run the arcade for 3D work with the practice model: python scripts/start.py --practice.
 No Classic view and no gameplay panel: every game is the shared GameShell (large 3D stage, play through scene picks and in-world canvas surfaces (Decision 129), hotspot buttons for keyboard; WASD walking + E in Mansion and kitchen via scene/walker.ts; no app fullscreen); a graphics failure shows Retry in the shell (Decisions 119, 121, 122).

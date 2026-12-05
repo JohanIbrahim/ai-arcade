@@ -7,7 +7,7 @@ user's redesign request replaced the Classic view / 2D fallback with one game sh
 panel, and Retry when graphics fail (Decision 119). Where Prompts 24 and 26 ask for Classic view, this is what
 stands instead.
 
-**Changed after this acceptance (stages 27-29, see `docs/3D_PROGRESS.md`):** the HTML panel was removed and every
+**Changed after this acceptance (stages 27-29):** the HTML panel was removed and every
 game is played in the scene with anchored cards (Decision 121); WASD walking and E were added in the Mansion and
 the kitchen (`web/app/scene/walker.ts`) with procedural textures (`web/app/scene/textures.ts`); and app
 fullscreen was removed with `useFullscreen` (Decision 122). The lists below describe the state at stage 26 and

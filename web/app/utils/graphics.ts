@@ -12,7 +12,7 @@ export const DEFAULT_PREFS: GraphicsPrefs = { quality: 'medium', motion: 'auto',
 export interface QualityPreset { pixelRatio: number, maxPixels: number, antialias: boolean, shadows: boolean,
   shadowMapSize: number }
 
-// Drawing-buffer caps (docs/3D_UPGRADE_PLAN.md section 4): pixel ratio 1 / 1.5 / 2 and a pixel-count ceiling.
+// Drawing-buffer caps (docs/3D_PERFORMANCE.md): pixel ratio 1 / 1.5 / 2 and a pixel-count ceiling.
 export const QUALITY: Record<Quality, QualityPreset> = {
   low: { pixelRatio: 1, maxPixels: 1280 * 800, antialias: false, shadows: false, shadowMapSize: 0 },
   medium: { pixelRatio: 1.5, maxPixels: 1920 * 1200, antialias: true, shadows: true, shadowMapSize: 1024 },
